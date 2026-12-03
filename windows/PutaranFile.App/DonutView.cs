@@ -31,12 +31,26 @@ sealed class DonutView : Canvas
         Width = Height = Size; Background = Brushes.Transparent; AllowDrop = true;
         RenderTransform = _flip; RenderTransformOrigin = new Point(0.5, 0.5);
         _captionText = Ui.Text("", 12.5, Brushes.White, FontWeights.SemiBold);
-        _captionText.Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 4, ShadowDepth = 0, Opacity = 0.7 };
         _captionText.TextAlignment = TextAlignment.Center;
-        _captionPill = new Border { Child = _captionText, CornerRadius = new CornerRadius(12), Padding = new Thickness(11, 4, 11, 4), Background = new SolidColorBrush(Color.FromArgb(18, 255, 255, 255)),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(70, 255, 255, 255)), BorderThickness = new Thickness(1), IsHitTestVisible = false };
+        _captionPill = new Border { Child = _captionText, CornerRadius = new CornerRadius(12), Padding = new Thickness(11, 4, 11, 4), BorderThickness = new Thickness(1), IsHitTestVisible = false };
+        StyleCaption();
         DragOver += (_, e) => { _cursor = e.GetPosition(this); UpdateRim(); };
         MouseMove += (_, e) => { _cursor = e.GetPosition(this); UpdateRim(); };
+    }
+
+    // Light mode: dark ink with a white halo and a dark hairline on every slice (white-on-light vanished in v0.2.0); dark mode keeps white ink with a black halo.
+    // The bodies stay near-clear in both: the glass is never made opaque to get contrast.
+    static Color Ink => Theme.Light ? Color.FromRgb(16, 18, 26) : Colors.White;
+    static Color Halo => Theme.Light ? Colors.White : Colors.Black;
+    static Brush BodyFill(bool hover) => new SolidColorBrush(Theme.Light ? (hover ? Color.FromArgb(70, 10, 132, 255) : Color.FromArgb(30, 16, 18, 26)) : Color.FromArgb(hover ? (byte)70 : (byte)15, 255, 255, 255));
+    static DropShadowEffect HaloEffect() => new() { Color = Halo, BlurRadius = Theme.Light ? 6 : 4, ShadowDepth = 0, Opacity = Theme.Light ? 1.0 : 0.65 };
+
+    void StyleCaption()
+    {
+        _captionText.Foreground = new SolidColorBrush(Ink);
+        _captionText.Effect = HaloEffect();
+        _captionPill.Background = new SolidColorBrush(Theme.Light ? Color.FromArgb(60, 255, 255, 255) : Color.FromArgb(18, 255, 255, 255));
+        _captionPill.BorderBrush = new SolidColorBrush(Theme.Light ? Color.FromArgb(120, 16, 18, 26) : Color.FromArgb(70, 255, 255, 255));
     }
 
     public Side CurrentSide => _side;
@@ -50,6 +64,7 @@ sealed class DonutView : Canvas
         var cls = SlicePlanner.PrimaryClass(files);
         _caption = files.Count == 1 ? Path.GetFileName(files[0].TrimEnd('\\', '/')) : $"{files.Count} {(cls?.Noun() ?? "file")}";
         _side = Side.A; _hover = null; _flip.ScaleX = 1;
+        StyleCaption();
         Rebuild();
         return HasSlices;
     }
@@ -65,8 +80,9 @@ sealed class DonutView : Canvas
         {
             var s = slices[i]; var idx = i;
             var geo = SectorGeometry(i, n, rin, rout);
-            var body = new Shapes.Path { Data = geo, Fill = new SolidColorBrush(Color.FromArgb(15, 255, 255, 255)), Tag = s };  // ~0.06: crystal clear
-            var rim = new Shapes.Path { Data = geo, Stroke = RimBrush(), StrokeThickness = 1.1, IsHitTestVisible = false };
+            var body = new Shapes.Path { Data = geo, Fill = BodyFill(false), Tag = s };  // ~0.06-0.12: crystal clear
+            if (Theme.Light) { body.Stroke = new SolidColorBrush(Color.FromArgb(150, 16, 18, 26)); body.StrokeThickness = 1; }  // the separator that white rims cannot give on a light desktop
+            var rim = new Shapes.Path { Data = geo, Stroke = RimBrush(), StrokeThickness = Theme.Light ? 1.6 : 1.1, IsHitTestVisible = false };
             body.MouseEnter += (_, _) => SetHover(idx); body.MouseLeave += (_, _) => SetHover(null);
             body.DragEnter += (_, e) => { SetHover(idx); e.Effects = DragDropEffects.Copy; e.Handled = true; };
             body.DragOver += (_, e) => { _cursor = e.GetPosition(this); UpdateRim(); e.Effects = DragDropEffects.Copy; e.Handled = true; };
@@ -77,10 +93,10 @@ sealed class DonutView : Canvas
             Children.Add(body); Children.Add(rim);
 
             var mid = (rin + rout) / 2; var ang = n == 1 ? 0 : 2 * Math.PI * i / n;
-            var label = new StackPanel { Width = 72, IsHitTestVisible = false, Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 4, ShadowDepth = 0, Opacity = 0.65 } };
-            var icon = Icons.Make(s.Symbol, 22, Brushes.White, 1.7); icon.HorizontalAlignment = HorizontalAlignment.Center;
+            var label = new StackPanel { Width = 72, IsHitTestVisible = false, Effect = HaloEffect() };
+            var icon = Icons.Make(s.Symbol, 22, new SolidColorBrush(Ink), Theme.Light ? 2.0 : 1.7); icon.HorizontalAlignment = HorizontalAlignment.Center;
             label.Children.Add(icon);
-            var t = Ui.Text(s.Title, 10.5, Brushes.White, FontWeights.SemiBold); t.TextAlignment = TextAlignment.Center; t.HorizontalAlignment = HorizontalAlignment.Center; t.Margin = new Thickness(0, 2, 0, 0);
+            var t = Ui.Text(s.Title, 10.5, new SolidColorBrush(Ink), Theme.Light ? FontWeights.Bold : FontWeights.SemiBold); t.TextAlignment = TextAlignment.Center; t.HorizontalAlignment = HorizontalAlignment.Center; t.Margin = new Thickness(0, 2, 0, 0);
             label.Children.Add(t);
             SetLeft(label, CenterX + mid * Math.Sin(ang) - 36); SetTop(label, CenterY - mid * Math.Cos(ang) - 17);
             Children.Add(label);
@@ -97,7 +113,9 @@ sealed class DonutView : Canvas
         SetTop(_captionPill, Math.Min(Size - _captionPill.DesiredSize.Height - 2, CenterY + DonutGeometry.Radii(Math.Max(SliceCount, 1)).Outer + 12));
     }
 
-    static Brush RimBrush() => new LinearGradientBrush(Color.FromArgb(235, 255, 255, 255), Color.FromArgb(40, 255, 255, 255), 45);
+    static Brush RimBrush() => Theme.Light
+        ? new LinearGradientBrush(Color.FromArgb(235, 16, 18, 26), Color.FromArgb(110, 16, 18, 26), 45)
+        : new LinearGradientBrush(Color.FromArgb(235, 255, 255, 255), Color.FromArgb(40, 255, 255, 255), 45);
 
     /// <summary>The specular highlight of every Slice's rim leans toward the cursor: bright on the edge that faces it, faint on the far side.</summary>
     void UpdateRim()
@@ -110,18 +128,19 @@ sealed class DonutView : Canvas
             var cx = CenterX + mid * Math.Sin(ang); var cy = CenterY - mid * Math.Cos(ang);
             var dx = _cursor.X - cx; var dy = _cursor.Y - cy; var len = Math.Max(Math.Sqrt(dx * dx + dy * dy), 1);
             var nx = dx / len * 0.5; var ny = dy / len * 0.5;
-            _rims[i].Stroke = new LinearGradientBrush(Color.FromArgb(40, 255, 255, 255), Color.FromArgb(240, 255, 255, 255), new Point(0.5 - nx, 0.5 - ny), new Point(0.5 + nx, 0.5 + ny)) { MappingMode = BrushMappingMode.RelativeToBoundingBox };
+            var (far, near) = Theme.Light ? (Color.FromArgb(110, 16, 18, 26), Color.FromArgb(245, 16, 18, 26)) : (Color.FromArgb(40, 255, 255, 255), Color.FromArgb(240, 255, 255, 255));
+            _rims[i].Stroke = new LinearGradientBrush(far, near, new Point(0.5 - nx, 0.5 - ny), new Point(0.5 + nx, 0.5 + ny)) { MappingMode = BrushMappingMode.RelativeToBoundingBox };
         }
     }
 
     void SetHover(int? i)
     {
         if (_hover == i) return;
-        if (_hover is { } old && old < _bodies.Count) _bodies[old].Fill = new SolidColorBrush(Color.FromArgb(15, 255, 255, 255));
+        if (_hover is { } old && old < _bodies.Count) _bodies[old].Fill = BodyFill(false);
         _hover = i;
         if (i is { } h && h < _bodies.Count)
         {
-            _bodies[h].Fill = new SolidColorBrush(Color.FromArgb(70, 255, 255, 255));
+            _bodies[h].Fill = BodyFill(true);
             var s = (_side == Side.A ? _a : _b)[h];
             _captionText.Text = s.Detail is { } d ? $"{s.Title} · {d}" : s.Title;
         }
