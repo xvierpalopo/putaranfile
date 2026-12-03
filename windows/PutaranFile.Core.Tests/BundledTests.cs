@@ -133,7 +133,8 @@ public class DuplicateTests
         var env = FakeBundle.With(t, b); var home = Runtime.Home(env);
         Directory.CreateDirectory(Path.Combine(home, "smart-rembg", "models")); Directory.CreateDirectory(Path.Combine(home, "filee"));
         File.WriteAllBytes(Path.Combine(home, "smart-rembg", "models", "BiRefNet-general.onnx"), sameModel ? Model : Enumerable.Repeat((byte)1, 4096).ToArray());
-        File.Copy(Path.Combine(b, "filee", Runtime.Exe("filee-cli")), Path.Combine(home, "filee", Runtime.Exe("filee-cli")));  // the same release v0.2.0 downloaded
+        File.Copy(Path.Combine(b, "filee", Runtime.Exe("filee-cli")), Path.Combine(home, "filee", Runtime.Exe("filee-cli")));  // the same release v0.2.0 downloaded...
+        File.WriteAllText(Path.Combine(home, "filee", "filee.portable"), "x"); Directory.CreateDirectory(Path.Combine(home, "filee", "data")); File.WriteAllText(Path.Combine(home, "filee", "data", "filee.log"), "log");  // ...in portable mode: the marker and what filee wrote since
         Fake.Touch(Runtime.VenvPython(env));
         foreach (var m in Setup.EngineMarkers(venvTorch ? StorageProfile.Full : StorageProfile.Photo)) Directory.CreateDirectory(Path.Combine(Runtime.SitePackages(env), m));
         File.WriteAllText(Path.Combine(home, "recent.json"), "[]"); File.WriteAllText(Path.Combine(home, "settings.json"), "{\"hasCompletedOnboarding\":true}");

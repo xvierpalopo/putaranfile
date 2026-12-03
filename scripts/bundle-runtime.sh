@@ -57,6 +57,9 @@ mkdir -p "$OUT/filee"
 # the release also carries install.sh/uninstall.sh (system-wide installer): never unpacked, never run
 tar -xzf "$(fetch "$FILEE_URL" $FILEE_SHA)" -C "$OUT/filee" --strip-components 1 --exclude '*/install.sh' --exclude '*/uninstall.sh'
 [ -x "$OUT/filee/Filee.app/Contents/MacOS/filee-cli" ] || { echo "filee archive is not what was expected" >&2; exit 1; }
+# filee.portable = "keep settings, logs and engines in a data/ folder beside me": inside the signed (and often read-only) app package that cannot work
+# ("Filee cannot write to its portable data folder"). Without it filee uses the normal user profile.
+rm -f "$OUT/filee/filee.portable"
 
 echo "== Python 3.12 (python-build-standalone)"
 tar -xzf "$(fetch "$PY_URL" $PY_SHA)" -C "$OUT"   # -> $OUT/python

@@ -127,13 +127,14 @@ public enum Storage {
     }
 
     /// SHA256 of the sorted lines `relative/path|size` of every regular file under `dir` (links skipped): "the same release" without hashing 300 MB.
-    /// `scripts/make-manifest.py` writes the same digest for the bundled folder.
+    /// Not counted: `filee.portable` and `data/`, which only a portable (v0.2.0) install has. `scripts/make-manifest.py` writes the same digest for the bundled folder.
     static func treeDigest(_ dir: URL) -> String {
         let root = dir.resolvingSymlinksInPath().path + "/"
         var lines: [String] = []
         for case let u as URL in FileManager.default.enumerator(at: dir, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]) ?? NSEnumerator() {
             guard let v = try? u.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]), v.isRegularFile == true, v.isSymbolicLink != true else { continue }
-            lines.append("\(u.resolvingSymlinksInPath().path.dropFirst(root.count))|\(v.fileSize ?? 0)\n")
+            let rel = String(u.resolvingSymlinksInPath().path.dropFirst(root.count))
+            if rel != "filee.portable" && !rel.hasPrefix("data/") { lines.append("\(rel)|\(v.fileSize ?? 0)\n") }
         }
         return SHA256.hash(data: Data(lines.sorted { Array($0.utf8).lexicographicallyPrecedes(Array($1.utf8)) }.joined().utf8)).map { String(format: "%02x", $0) }.joined()
     }

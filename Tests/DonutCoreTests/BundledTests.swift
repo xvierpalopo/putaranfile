@@ -116,7 +116,9 @@ func fakeBundled(_ b: URL, torch: Bool, manifest: [String: Data] = [:]) throws {
         try fakeBundled(b, torch: bundledTorch, manifest: ["smart-rembg/models/BiRefNet-general.onnx": model])
         try fm.createDirectory(at: home.appendingPathComponent("smart-rembg/models"), withIntermediateDirectories: true)
         try (sameModel ? model : Data(repeating: 1, count: 4096)).write(to: home.appendingPathComponent("smart-rembg/models/BiRefNet-general.onnx"))
-        try fm.copyItem(at: b.appendingPathComponent("filee"), to: home.appendingPathComponent("filee"))  // the same release v0.2.0 downloaded
+        try fm.copyItem(at: b.appendingPathComponent("filee"), to: home.appendingPathComponent("filee"))  // the same release v0.2.0 downloaded...
+        try fm.createDirectory(at: home.appendingPathComponent("filee/data"), withIntermediateDirectories: true)  // ...in portable mode: the marker and what filee wrote since
+        try Data("x".utf8).write(to: home.appendingPathComponent("filee/filee.portable")); try Data("log".utf8).write(to: home.appendingPathComponent("filee/data/filee.log"))
         try touchExec(home.appendingPathComponent("smart-rembg/.venv/bin/python"))
         for m in Setup.engineMarkers(venvTorch ? .full : .photo) { try fm.createDirectory(at: home.appendingPathComponent("smart-rembg/.venv/lib/python3.12/site-packages/\(m)"), withIntermediateDirectories: true) }
         try Data("[]".utf8).write(to: home.appendingPathComponent("recent.json"))

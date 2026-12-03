@@ -505,12 +505,13 @@ public static class Storage
     // ---- duplicates (an upgrade from v0.2.0 leaves a second copy of what the app package now carries)
 
     /// <summary>SHA256 of the sorted lines <c>relative/path|size</c> of every regular file under <paramref name="dir"/> (links skipped): "the same release" without hashing 180 MB.
-    /// <c>scripts/make-manifest.py</c> writes the same digest for the bundled folder.</summary>
+    /// Not counted: <c>filee.portable</c> and <c>data/</c>, which only a portable (v0.2.0) install has. <c>scripts/make-manifest.py</c> writes the same digest for the bundled folder.</summary>
     internal static string TreeDigest(string dir)
     {
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dir)) + Path.DirectorySeparatorChar;
         var lines = new DirectoryInfo(dir).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }).Where(f => f.LinkTarget is null)
-            .Select(f => $"{f.FullName[root.Length..].Replace(Path.DirectorySeparatorChar, '/')}|{f.Length}\n").ToList();
+            .Select(f => (Rel: f.FullName[root.Length..].Replace(Path.DirectorySeparatorChar, '/'), f.Length)).Where(f => f.Rel != "filee.portable" && !f.Rel.StartsWith("data/"))
+            .Select(f => $"{f.Rel}|{f.Length}\n").ToList();
         lines.Sort(StringComparer.Ordinal);
         return Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Concat(lines)))).ToLowerInvariant();
     }

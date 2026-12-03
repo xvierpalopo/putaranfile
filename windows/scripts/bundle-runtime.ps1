@@ -71,6 +71,8 @@ try {
   }
 } finally { $zip.Dispose() }
 if (-not (Test-Path "$Out\filee\filee-cli.exe")) { throw 'filee archive is not what was expected' }
+# filee.portable = "keep settings, logs and engines in a data\ folder beside me": that cannot work in a package someone may unzip into a read-only place; without it filee uses the user profile
+Remove-Item "$Out\filee\filee.portable" -ErrorAction SilentlyContinue
 
 Write-Host '== Python 3.12 (python-build-standalone)'
 # Windows' own bsdtar by full path: a GNU tar earlier on PATH (Git for Windows) reads "D:\..." as a host name

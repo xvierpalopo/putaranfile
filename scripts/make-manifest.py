@@ -15,13 +15,15 @@ wanted = ["smart-rembg/models/BiRefNet-general.onnx", "smart-rembg/models/matany
 
 def tree_digest(d: str) -> str:
     """SHA256 of the sorted lines `relative/path|size` of every regular file under d (links skipped): says "the same release" without hashing 300 MB.
-    The app computes it the same way (DonutCore `Storage.treeDigest`, C# `Storage.TreeDigest`)."""
+    Not counted: `filee.portable` and `data/`, which only a portable (v0.2.0) install has. The app computes it the same way (DonutCore `Storage.treeDigest`,
+    C# `Storage.TreeDigest`)."""
     lines = []
     for dp, _, fn in os.walk(d):
         for f in fn:
             p = os.path.join(dp, f)
-            if not os.path.islink(p):
-                lines.append(f"{os.path.relpath(p, d).replace(os.sep, '/')}|{os.path.getsize(p)}\n")
+            rel = os.path.relpath(p, d).replace(os.sep, "/")
+            if not os.path.islink(p) and rel != "filee.portable" and not rel.startswith("data/"):
+                lines.append(f"{rel}|{os.path.getsize(p)}\n")
     return hashlib.sha256("".join(sorted(lines)).encode()).hexdigest()
 
 
