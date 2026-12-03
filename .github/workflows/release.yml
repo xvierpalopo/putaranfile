@@ -246,11 +246,12 @@ jobs:
           Copy-Item windows/scripts/README-WINDOWS.txt, LICENSE, THIRD-PARTY-NOTICES.md stage
           '{0:N0} MB staged' -f ((Get-ChildItem stage -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
 
-      # 7-Zip's Deflate squeezes a few percent more than Compress-Archive and the zip still opens in Explorer
+      # 7-Zip's Deflate at -mx=9 squeezes a few percent more than Compress-Archive and the zip still opens in Explorer. (-mfb=258 -mpass=15 was tried: over 25 minutes
+      # for the model's incompressible weights alone, for about 1% less size.)
       - name: Zip
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          7z a -tzip -mx=9 -mfb=258 -mpass=15 "dist/$env:ZIP" ./stage/* | Select-Object -Last 3
+          7z a -tzip -mx=9 "dist/$env:ZIP" ./stage/* | Select-Object -Last 3
 
       - name: Size against the 2 GiB limit
         id: size
