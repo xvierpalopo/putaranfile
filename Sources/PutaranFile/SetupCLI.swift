@@ -14,8 +14,11 @@ enum SetupCLI {
         }
     }
 
+    /// `--profile core|photo|full` (default: what the app is set to, else full, the M5 behaviour).
     static func run(_ cmd: String) async -> Int32 {
-        let st = Setup.status()
+        let args = CommandLine.arguments
+        let profile = args.firstIndex(of: "--profile").flatMap { args.indices.contains($0 + 1) ? StorageProfile(rawValue: args[$0 + 1]) : nil } ?? .full
+        let st = Setup.status(profile: profile)
         for i in st.items {
             print("\(i.ok ? "ok     " : "MISSING") \(i.title): \(i.detail)")
             if let f = i.fix { print("        \(f)") }
@@ -25,7 +28,7 @@ enum SetupCLI {
         guard st.canPrepare else { print("Tidak ada yang bisa diunduh otomatis: pasang dulu yang ditandai MISSING di atas."); return 3 }
 
         let printer = Printer()
-        let task = Task { try await SetupRunner().run { printer.line($0, $1) } }
+        let task = Task { try await SetupRunner().run(profile: profile) { printer.line($0, $1) } }
         var sources: [DispatchSourceSignal] = []
         for sig in [SIGINT, SIGTERM] {
             signal(sig, SIG_IGN)
@@ -36,7 +39,7 @@ enum SetupCLI {
         defer { sources.forEach { $0.cancel() } }
         do {
             try await task.value
-            let after = Setup.status()
+            let after = Setup.status(profile: profile)
             print(after.ready ? "Selesai: semua siap." : "Selesai, tetapi masih ada yang belum siap (jalankan --doctor).")
             return after.ready ? 0 : 3
         } catch is CancellationError {

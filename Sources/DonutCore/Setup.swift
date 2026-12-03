@@ -15,11 +15,12 @@ public struct EngineItem: Identifiable, Equatable, Sendable {
 }
 
 public struct EngineStatus: Equatable, Sendable {
-    public let items: [EngineItem]
+    public let items: [EngineItem]  // only what the chosen profile needs: `core` has no Python, engine or models row
     public var ready: Bool { items.allSatisfy(\.ok) }
     public func ok(_ p: EnginePart) -> Bool { items.first { $0.part == p }?.ok ?? false }
+    private func has(_ p: EnginePart) -> Bool { items.contains { $0.part == p } }
     /// "Siapkan Engine" can do something: filee is missing, or the AI engine / models are and Python 3.12 is there to build the venv.
-    public var canPrepare: Bool { !ok(.filee) || ((!ok(.engine) || !ok(.models)) && ok(.python)) }
+    public var canPrepare: Bool { !ok(.filee) || (has(.engine) && (!ok(.engine) || !ok(.models)) && ok(.python)) }
 }
 
 public struct SetupError: Error, CustomStringConvertible, Sendable {
@@ -33,6 +34,12 @@ public enum Setup {
         ("BiRefNet-general.onnx", 972_666_916), ("matanyone/model.safetensors", 141_199_924), ("matanyone/config.json", 2_898),
     ]
     static let modelBytes = modelFiles.reduce(0) { $0 + $1.bytes }
+    /// Same split as `PROFILES` in `smart_rembg/models.py`: photo = BiRefNet only, full = everything.
+    static func models(for p: StorageProfile) -> [(path: String, bytes: Int64)] { p == .core ? [] : p == .photo ? Array(modelFiles.prefix(1)) : modelFiles }
+    static func modelBytes(_ p: StorageProfile) -> Int64 { models(for: p).reduce(0) { $0 + $1.bytes } }
+    /// Pinned next to the lock files: exactly ONE onnxruntime package per venv (macOS: the plain one), PyTorch only for `full`.
+    static let onnxruntimePin = "onnxruntime==1.32.0"
+    static let torchPins = ["torch==2.7.1", "torchvision==0.22.1"]
     /// MatAnyone (S-Lab License 1.0, non-commercial) is fetched file by file from the authors' repository at this commit, not as an
     /// archive: the repo is ~70 MB of demo videos and images, and only the 57 small files of the `matanyone` package (+ LICENSE) are used.
     static let matanyoneCommit = "e5ddc534c1fff9bb9e54cf476095d29071b7cb4f"
@@ -61,7 +68,7 @@ public enum Setup {
         "matanyone/utils/point_features.py", "matanyone/utils/tensor_utils.py", "matanyone/utils/time_estimator.py",
     ]
     /// Folders whose presence says `pip install` got to the end (a cancelled install leaves a venv without them).
-    static let engineMarkers = ["torch", "onnxruntime", "pymatting", "cv2"]
+    static func engineMarkers(_ p: StorageProfile) -> [String] { ["onnxruntime", "pymatting", "cv2"] + (p == .full ? ["torch"] : []) }
 
     /// The version the scripts in `home` were copied from; nil outside an installed app.
     static var appVersion: String? {
@@ -70,20 +77,28 @@ public enum Setup {
         return "\(s)+\(b)"
     }
 
-    static func engineReady(in dir: URL) -> Bool {
+    static func engineReady(in dir: URL, profile: StorageProfile = .full) -> Bool {
         let fm = FileManager.default, site = dir.appendingPathComponent(".venv/lib/python3.12/site-packages")
         return fm.isExecutableFile(atPath: dir.appendingPathComponent(".venv/bin/python").path)
-            && engineMarkers.allSatisfy { fm.fileExists(atPath: site.appendingPathComponent($0).path) }
-            && fm.fileExists(atPath: dir.appendingPathComponent("vendor/MatAnyone/matanyone").path)
+            && engineMarkers(profile).allSatisfy { fm.fileExists(atPath: site.appendingPathComponent($0).path) }
+            && (profile != .full || fm.fileExists(atPath: dir.appendingPathComponent("vendor/MatAnyone/matanyone").path))
     }
 
-    static func modelsReady(in dir: URL) -> Bool {
-        modelFiles.allSatisfy {
+    static func modelsReady(in dir: URL, profile: StorageProfile = .full) -> Bool {
+        models(for: profile).allSatisfy {
             ((try? FileManager.default.attributesOfItem(atPath: dir.appendingPathComponent("models/" + $0.path).path)[.size]) as? NSNumber)?.int64Value == $0.bytes
         }
     }
 
-    public static func status(env: Runtime.Env = Runtime.processEnv) -> EngineStatus {
+    /// The biggest profile whose pieces are all on disk (nil when not even `filee` is). Lets a Mac set up before profiles existed start on its real one.
+    public static func installedProfile(env: Runtime.Env = Runtime.processEnv) -> StorageProfile? {
+        StorageProfile.allCases.reversed().first { p in
+            let st = status(env: env, profile: p)
+            return st.ok(.filee) && (!p.needsPython || (st.ok(.engine) && st.ok(.models)))
+        }
+    }
+
+    public static func status(env: Runtime.Env = Runtime.processEnv, profile: StorageProfile = .full) -> EngineStatus {
         let rembg = Sidecar.locate(env: env)?.deletingLastPathComponent()
         let ffmpeg = Runtime.ffmpeg(env: env), python = Runtime.python(env: env)
         let missingSystem = [ffmpeg == nil ? "ffmpeg" : nil, python == nil ? "python@3.12" : nil].compactMap { $0 }
@@ -91,13 +106,19 @@ public enum Setup {
         func item(_ p: EnginePart, _ ok: Bool, _ title: String, _ yes: String, _ no: String, fix: String? = nil) -> EngineItem {
             EngineItem(part: p, ok: ok, title: title, detail: ok ? yes : no, fix: ok ? nil : fix)
         }
-        return EngineStatus(items: [
+        let full = profile == .full
+        var items = [
             item(.filee, Sidecar.locateFilee(env: env) != nil, "Konverter filee", "Terpasang", "Belum ada · unduh ±143 MB, diperiksa SHA256"),
             item(.ffmpeg, ffmpeg != nil, "ffmpeg", ffmpeg?.deletingLastPathComponent().path ?? "", "Untuk video, audio, dan Kompres. Pasang lewat Terminal:", fix: how),
-            item(.python, python != nil, "Python 3.12", python?.deletingLastPathComponent().path ?? "", "Untuk mesin AI Remove BG. Pasang lewat Terminal:", fix: how),
-            item(.engine, rembg.map(engineReady) ?? false, "Mesin AI", "Terpasang", "Belum ada · unduh ±0,7 GB library Python"),
-            item(.models, rembg.map(modelsReady) ?? false, "Model AI", "BiRefNet dan MatAnyone", "Belum ada · unduh ±1,1 GB (BiRefNet, MatAnyone)"),
-        ])
+        ]
+        if profile.needsPython {
+            items += [
+                item(.python, python != nil, "Python 3.12", python?.deletingLastPathComponent().path ?? "", "Untuk mesin AI Remove BG. Pasang lewat Terminal:", fix: how),
+                item(.engine, rembg.map { engineReady(in: $0, profile: profile) } ?? false, "Mesin AI", "Terpasang", full ? "Belum ada · unduh ±1,4 GB library Python (PyTorch ikut)" : "Belum ada · unduh ±0,4 GB library Python"),
+                item(.models, rembg.map { modelsReady(in: $0, profile: profile) } ?? false, "Model AI", full ? "BiRefNet dan MatAnyone" : "BiRefNet", full ? "Belum ada · unduh ±1,1 GB (BiRefNet, MatAnyone)" : "Belum ada · unduh ±1,0 GB (BiRefNet)"),
+            ]
+        }
+        return EngineStatus(items: items)
     }
 }
 
@@ -108,7 +129,7 @@ public final class SetupRunner: @unchecked Sendable {
     public struct Source: Sendable {
         public var fileeURL: String, fileeSHA256: String, fileeBytes: Int64
         public var matanyoneBase: String  // raw file URL prefix; a path from `Setup.matanyoneFiles` is appended
-        /// Folder with `smart-rembg`, `smart_rembg/` and `requirements.lock.txt`: the app bundle's `Resources/smart-rembg`.
+        /// Folder with `smart-rembg`, `smart_rembg/` and the `requirements.*.lock.txt` files: the app bundle's `Resources/smart-rembg`.
         public var scripts: URL?
 
         public static var standard: Source {
@@ -140,7 +161,7 @@ public final class SetupRunner: @unchecked Sendable {
         }
         if (try? rembg.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true { return }
         try fm.createDirectory(at: rembg, withIntermediateDirectories: true)
-        for name in ["smart-rembg", "smart_rembg", "requirements.lock.txt"] {
+        for name in ["smart-rembg", "smart_rembg", "requirements.photo.lock.txt", "requirements.video.lock.txt"] {
             let to = rembg.appendingPathComponent(name)
             if fm.fileExists(atPath: to.path) { try fm.removeItem(at: to) }
             try fm.copyItem(at: src.appendingPathComponent(name), to: to)
@@ -160,12 +181,12 @@ public final class SetupRunner: @unchecked Sendable {
 
     // MARK: the run
 
-    public func run(report: @escaping Report) async throws {
-        let st = Setup.status(env: env)
+    public func run(profile: StorageProfile = .full, report: @escaping Report) async throws {
+        let st = Setup.status(env: env, profile: profile), python = profile.needsPython
         var need: Int64 = 0
         if !st.ok(.filee) { need += 500_000_000 }
-        if !st.ok(.engine) { need += 1_400_000_000 }
-        if !st.ok(.models) { need += 1_200_000_000 }
+        if python, !st.ok(.engine) { need += profile == .full ? 1_400_000_000 : 700_000_000 }
+        if python, !st.ok(.models) { need += profile == .full ? 1_200_000_000 : 1_000_000_000 }
         if let free = Runtime.freeBytes(at: home), free < need + 500_000_000 {
             let gb = { (b: Int64) in String(format: "%.1f", Double(b) / 1e9) }
             throw SetupError("Ruang disk kurang: butuh ±\(gb(need + 500_000_000)) GB, tersedia \(gb(free)) GB.")
@@ -176,28 +197,27 @@ public final class SetupRunner: @unchecked Sendable {
 
         report(0, "Memeriksa")
         if !st.ok(.filee) { try await installFilee(span(0, 0.12, "Mengunduh filee")) }
-        if !st.ok(.engine) {
+        if python, !st.ok(.engine) {
             guard let py = Runtime.python(env: env) else { throw SetupError("Python 3.12 belum ada. Pasang dulu (lihat perintah di atas).") }
             report(0.12, "Menyiapkan skrip")
             try syncScripts()
-            report(0.13, "Mengunduh MatAnyone")
-            try await installMatAnyone()
+            if profile == .full { report(0.13, "Mengunduh MatAnyone"); try await installMatAnyone() }
             let venv = rembg.appendingPathComponent(".venv")
             if !fm.isExecutableFile(atPath: venv.appendingPathComponent("bin/python").path) {
                 report(0.14, "Membuat venv Python")
                 try check(try await exec(py.path, ["-P", "-m", "venv", venv.path]), "Membuat venv gagal")
             }
-            try await pipInstall(venv: venv, span(0.16, 0.60, "Memasang library Python"))
+            try await pipInstall(venv: venv, profile: profile, span(0.16, 0.60, "Memasang library Python"))
         }
-        if !st.ok(.models) {
+        if python, !st.ok(.models) {
             guard fm.isExecutableFile(atPath: rembg.appendingPathComponent(".venv/bin/python").path) else { throw SetupError("Mesin AI belum siap, model belum bisa diunduh.") }
             let p = span(0.60, 0.97, "Mengunduh model AI")
-            try check(try await exec(rembg.appendingPathComponent("smart-rembg").path, ["setup"],
-                                     watch: (rembg.appendingPathComponent("models"), Setup.modelBytes), progress: p), "Mengunduh model gagal")
+            try check(try await exec(rembg.appendingPathComponent("smart-rembg").path, ["setup", "--profile", profile.rawValue],
+                                     watch: (rembg.appendingPathComponent("models"), Setup.modelBytes(profile)), progress: p), "Mengunduh model gagal")
         }
-        if Runtime.ffmpeg(env: env) != nil, Setup.status(env: env).ok(.engine) {
+        if python, Runtime.ffmpeg(env: env) != nil, Setup.status(env: env, profile: profile).ok(.engine) {
             report(0.97, "Memeriksa mesin AI")
-            let o = try await exec(rembg.appendingPathComponent("smart-rembg").path, ["doctor"])
+            let o = try await exec(rembg.appendingPathComponent("smart-rembg").path, ["doctor", "--profile", profile.rawValue])
             for line in o.stdout.split(separator: "\n") {
                 if case .doctor(let ok, let missing)? = JobEvent.decode(line: String(line)), !ok { throw SetupError("Pemeriksaan gagal: " + missing.joined(separator: ", ")) }
             }
@@ -255,15 +275,17 @@ public final class SetupRunner: @unchecked Sendable {
         try? fm.removeItem(at: cfg)
     }
 
-    private func pipInstall(venv: URL, _ progress: @escaping @Sendable (Double) -> Void) async throws {
-        let lock = rembg.appendingPathComponent("requirements.lock.txt")
-        let total = ((try? String(contentsOf: lock, encoding: .utf8)) ?? "").split(separator: "\n").filter { !$0.hasPrefix("#") && !$0.isEmpty }.count
-        guard total > 0 else { throw SetupError("requirements.lock.txt kosong atau tidak ada.") }
+    private func pipInstall(venv: URL, profile: StorageProfile, _ progress: @escaping @Sendable (Double) -> Void) async throws {
+        // photo = the shared lock + ONE onnxruntime; full adds MatAnyone's lock and PyTorch. --no-cache-dir: pip keeps no copy of the wheels
+        var locks = [rembg.appendingPathComponent("requirements.photo.lock.txt")], extra = [Setup.onnxruntimePin]
+        if profile == .full { locks.append(rembg.appendingPathComponent("requirements.video.lock.txt")); extra += Setup.torchPins }
+        let total = locks.flatMap { ((try? String(contentsOf: $0, encoding: .utf8)) ?? "").split(separator: "\n").filter { !$0.hasPrefix("#") && !$0.isEmpty } }.count + extra.count
+        guard total > extra.count else { throw SetupError("requirements.*.lock.txt kosong atau tidak ada.") }
         let seen = Counter()
         // pip prints "Collecting <pkg>" for every pin first (metadata only, fast), then "Downloading <wheel>" while it fetches them
         // (the indented "Downloading <pkg>.metadata" lines are not downloads), then "Installing collected packages" for the unpack
         let o = try await exec("/bin/sh", ["-c", "exec \"$@\" 1>&2", "sh", venv.appendingPathComponent("bin/python").path, "-P", "-m", "pip", "install",
-                                           "--no-cache-dir", "--disable-pip-version-check", "--progress-bar", "off", "-r", lock.path],
+                                           "--no-cache-dir", "--disable-pip-version-check", "--progress-bar", "off"] + locks.flatMap { ["-r", $0.path] } + extra,
                                lines: { line in
                                    if line.hasPrefix("Collecting ") { progress(0.10 * min(Double(seen.next("c")) / Double(total), 1)) }
                                    else if line.hasPrefix("Downloading "), !line.contains(".metadata") { progress(0.10 + 0.80 * min(Double(seen.next("d")) / Double(total), 1)) }
@@ -330,26 +352,32 @@ public final class EngineSetup: ObservableObject {
     @Published public private(set) var phase = Phase.idle
     private let runner: SetupRunner
     private var task: Task<Void, Never>?
+    public private(set) var profile: StorageProfile
 
-    public init(runner: SetupRunner = SetupRunner()) {
-        self.runner = runner
-        status = Setup.status(env: runner.env)
+    public init(runner: SetupRunner = SetupRunner(), profile: StorageProfile = .full) {
+        self.runner = runner; self.profile = profile
+        status = Setup.status(env: runner.env, profile: profile)
     }
 
     public var isRunning: Bool { task != nil }
 
-    public func refresh() { if task == nil { status = Setup.status(env: runner.env) } }
+    public func refresh(profile: StorageProfile? = nil) {
+        if let profile { self.profile = profile }
+        if task == nil { status = Setup.status(env: runner.env, profile: self.profile) }
+    }
 
-    public func start() {
+    /// `profile` picks what is installed (and what `status` checks); `refresh(profile:)` re-reads it after the user chose another one.
+    public func start(profile: StorageProfile = .full) {
         guard task == nil else { return }
+        self.profile = profile
         phase = .running(0, "Memulai")
         task = Task {
             do {
-                try await runner.run { p, label in DispatchQueue.main.async { MainActor.assumeIsolated { self.progress(p, label) } } }
+                try await runner.run(profile: profile) { p, label in DispatchQueue.main.async { MainActor.assumeIsolated { self.progress(p, label) } } }
                 phase = .idle
             } catch is CancellationError { phase = .cancelled } catch { phase = .failed("\(error)") }
             task = nil
-            status = Setup.status(env: runner.env)
+            status = Setup.status(env: runner.env, profile: profile)
         }
     }
 

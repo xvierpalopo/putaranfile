@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import DonutCore
 
-private func tmp(_ name: String) throws -> URL {
+func tmp(_ name: String) throws -> URL {
     let d = FileManager.default.temporaryDirectory.appendingPathComponent("pf-setup-\(name)-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
     return d
@@ -14,19 +14,19 @@ private func sh(_ args: [String]) throws {
     #expect(p.terminationStatus == 0, "\(args)")
 }
 
-private func touchExec(_ url: URL) throws {
+func touchExec(_ url: URL) throws {
     try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
     try "#!/bin/sh\nexit 0\n".write(to: url, atomically: true, encoding: .utf8)
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
 }
 
 /// A complete runtime home without the real 2 GB: sparse model files of the exact sizes, a fake venv python, fake filee.
-private func fakeHome(_ home: URL) throws {
+func fakeHome(_ home: URL) throws {
     let fm = FileManager.default
     try touchExec(home.appendingPathComponent("filee/Filee.app/Contents/MacOS/filee-cli"))
     try touchExec(home.appendingPathComponent("smart-rembg/smart-rembg"))
     try touchExec(home.appendingPathComponent("smart-rembg/.venv/bin/python"))
-    for m in Setup.engineMarkers { try fm.createDirectory(at: home.appendingPathComponent("smart-rembg/.venv/lib/python3.12/site-packages/\(m)"), withIntermediateDirectories: true) }
+    for m in Setup.engineMarkers(.full) { try fm.createDirectory(at: home.appendingPathComponent("smart-rembg/.venv/lib/python3.12/site-packages/\(m)"), withIntermediateDirectories: true) }
     try fm.createDirectory(at: home.appendingPathComponent("smart-rembg/vendor/MatAnyone/matanyone"), withIntermediateDirectories: true)
     for f in Setup.modelFiles {
         let u = home.appendingPathComponent("smart-rembg/models/" + f.path)
@@ -167,7 +167,7 @@ private func fakeHome(_ home: URL) throws {
         try fm.createDirectory(at: src.appendingPathComponent("smart_rembg/__pycache__"), withIntermediateDirectories: true)
         try "x".write(to: src.appendingPathComponent("smart_rembg/cli.py"), atomically: true, encoding: .utf8)
         try "x".write(to: src.appendingPathComponent("smart_rembg/__pycache__/cli.pyc"), atomically: true, encoding: .utf8)
-        try "torch==1\n".write(to: src.appendingPathComponent("requirements.lock.txt"), atomically: true, encoding: .utf8)
+        for r in ["photo", "video"] { try "x==1\n".write(to: src.appendingPathComponent("requirements.\(r).lock.txt"), atomically: true, encoding: .utf8) }
         var source = SetupRunner.Source.standard; source.scripts = src
 
         let home = dir.appendingPathComponent("home")
@@ -176,6 +176,7 @@ private func fakeHome(_ home: URL) throws {
         #expect(fm.isExecutableFile(atPath: out.appendingPathComponent("smart-rembg").path))
         #expect(fm.fileExists(atPath: out.appendingPathComponent("smart_rembg/cli.py").path))
         #expect(!fm.fileExists(atPath: out.appendingPathComponent("smart_rembg/__pycache__").path))
+        #expect(fm.fileExists(atPath: out.appendingPathComponent("requirements.photo.lock.txt").path) && fm.fileExists(atPath: out.appendingPathComponent("requirements.video.lock.txt").path))
         #expect(Sidecar.locate(env: ["PUTARANFILE_HOME": home.path]) != nil)
 
         // a developer's linked checkout is left alone

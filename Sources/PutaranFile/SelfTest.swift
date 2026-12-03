@@ -142,8 +142,10 @@ enum SelfTest {
         await wait(2.2)
         check(jobs.jobs.map(\.state) == [.running, .queued] && jobs.recent.count == 5, "popover data: 1 running, 1 queued (video waits), 5 recent (\(jobs.recent.count))")
         for (name, appearance, tab) in [("light", NSAppearance.Name.aqua, AppModel.Tab.main), ("dark", .darkAqua, .main), ("settings_light", .aqua, .settings),
-                                        ("settings_dark", .darkAqua, .settings), ("chips_light", .aqua, .main), ("chips_dark", .darkAqua, .main)] {
+                                        ("settings_dark", .darkAqua, .settings), ("chips_light", .aqua, .main), ("chips_dark", .darkAqua, .main),
+                                        ("quick_light", .aqua, .main), ("quick_dark", .darkAqua, .main)] {
             model.tab = tab
+            model.showQuickSetup = name.hasPrefix("quick")
             if name.hasPrefix("chips") { model.stage([URL(fileURLWithPath: "/tmp/laporan.pdf"), URL(fileURLWithPath: "/tmp/kontrak.pdf")]) } else { model.pending = [] }
             let host = NSHostingView(rootView: PopoverView(model: model, jobs: jobs))
             let size = host.fittingSize

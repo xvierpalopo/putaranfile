@@ -47,11 +47,12 @@ extension OutputNaming {
 
 public enum Sidecar {
     public static func arguments(for job: Job, plan: OutputPlan) -> [String] {
+        let device = job.device == .auto ? [] : ["--device", job.device.rawValue]  // auto is smart-rembg's own default
         switch (job.action, job.engine) {
         case (.removeBG(.photo), _):
-            return ["photo", job.input.path, "-o", plan.argument.path, "--edge-mode", job.edge.rawValue]
+            return ["photo", job.input.path, "-o", plan.argument.path, "--edge-mode", job.edge.rawValue] + device
         case (.removeBG(.video), _):
-            return ["video", job.input.path, "-o", plan.argument.path, "--format", job.preset.rawValue, "--edge-mode", job.edge.rawValue]
+            return ["video", job.input.path, "-o", plan.argument.path, "--format", job.preset.rawValue, "--edge-mode", job.edge.rawValue] + device
         case (_, .ffmpeg): return Compress.ffmpegArguments(job, output: plan.files[0])
         case (.zip, _):
             // names relative to the folder they share (./ so a name starting with "-" is not an option); no .DS_Store, never our own staging
@@ -126,19 +127,21 @@ public struct Job: Identifiable, Equatable, Sendable {
     public let edge: EdgeMode
     public let level: CompressLevel
     public let outputDir: URL?
+    public let device: DeviceMode
     public var state = JobState.queued
     public var stage = ""
     public var pct = 0.0
     public var startedAt: Date?
 
     public init(inputs: [URL], action: Action, preset: VideoPreset = .hevcAlpha, edge: EdgeMode = .standar,
-                level: CompressLevel = .seimbang, outputDir: URL? = nil) {
+                level: CompressLevel = .seimbang, outputDir: URL? = nil, device: DeviceMode = .auto) {
         self.inputs = inputs; self.action = action; self.preset = preset; self.edge = edge; self.level = level; self.outputDir = outputDir
+        self.device = device
     }
 
     public init(input: URL, action: Action, preset: VideoPreset = .hevcAlpha, edge: EdgeMode = .standar,
-                level: CompressLevel = .seimbang, outputDir: URL? = nil) {
-        self.init(inputs: [input], action: action, preset: preset, edge: edge, level: level, outputDir: outputDir)
+                level: CompressLevel = .seimbang, outputDir: URL? = nil, device: DeviceMode = .auto) {
+        self.init(inputs: [input], action: action, preset: preset, edge: edge, level: level, outputDir: outputDir, device: device)
     }
 
     public var input: URL { inputs[0] }
@@ -242,7 +245,7 @@ public final class JobCenter: ObservableObject {
     /// `preset` is the video format (a Slice carries its own); edge mode, compression level and output folder come from `settings`.
     @discardableResult
     public func submit(_ files: [URL], action: Action, preset: VideoPreset, settings: AppSettings = AppSettings()) -> [URL] {
-        func job(_ f: [URL]) -> Job { Job(inputs: f, action: action, preset: preset, edge: settings.edge, level: settings.compress, outputDir: settings.outputFolder) }
+        func job(_ f: [URL]) -> Job { Job(inputs: f, action: action, preset: preset, edge: settings.edge, level: settings.compress, outputDir: settings.outputFolder, device: settings.device) }
         var skipped: [URL] = []
         switch action {
         case .merge:

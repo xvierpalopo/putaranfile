@@ -13,7 +13,7 @@ BUILD="${PUTARANFILE_BUILD:-1}"
 APP="${1:-$ROOT/dist/PutaranFile.app}"
 case "$APP" in *.app) ;; *) echo "output must end in .app: $APP" >&2; exit 2 ;; esac
 SRC="$ROOT/tools/smart-rembg"
-[ -x "$SRC/smart-rembg" ] && [ -d "$SRC/smart_rembg" ] && [ -f "$SRC/requirements.lock.txt" ] || { echo "missing sidecar scripts in $SRC" >&2; exit 1; }
+[ -x "$SRC/smart-rembg" ] && [ -d "$SRC/smart_rembg" ] && [ -f "$SRC/requirements.photo.lock.txt" ] && [ -f "$SRC/requirements.video.lock.txt" ] || { echo "missing sidecar scripts in $SRC" >&2; exit 1; }
 
 cd "$ROOT"
 swift build -c release
@@ -23,7 +23,7 @@ BIN="$(swift build -c release --show-bin-path)/PutaranFile"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/smart-rembg"
 cp "$BIN" "$APP/Contents/MacOS/PutaranFile"
 # sidecar scripts only (no .venv, models, vendor, out, caches)
-cp "$SRC/smart-rembg" "$SRC/requirements.lock.txt" "$APP/Contents/Resources/smart-rembg/"
+cp "$SRC/smart-rembg" "$SRC/requirements.photo.lock.txt" "$SRC/requirements.video.lock.txt" "$APP/Contents/Resources/smart-rembg/"
 cp -R "$SRC/smart_rembg" "$APP/Contents/Resources/smart-rembg/smart_rembg"
 find "$APP/Contents/Resources/smart-rembg" \( -name __pycache__ -o -name '*.pyc' \) -prune -exec rm -rf {} +
 for f in LICENSE THIRD-PARTY-NOTICES.md; do if [ -f "$ROOT/$f" ]; then cp "$ROOT/$f" "$APP/Contents/Resources/$f"; fi; done

@@ -7,12 +7,17 @@ public enum VideoPreset: String, CaseIterable, Codable, Sendable {
     case hevcAlpha = "hevc-alpha"
     case prores4444
     case mp4Green = "mp4-greenscreen"
+    case webmAlpha = "webm-alpha"  // the Windows counterpart of HEVC Alpha; smart-rembg accepts it everywhere, the macOS UI does not offer it
+
+    /// What the Pengaturan picker offers on this OS.
+    public static let offered: [VideoPreset] = [.hevcAlpha, .prores4444, .mp4Green]
 
     public var title: String {
         switch self {
         case .hevcAlpha: "HEVC Alpha (Transparan Ringan)"
         case .prores4444: "ProRes 4444 (Transparan Editing)"
         case .mp4Green: "MP4 H.264 (Green Screen)"
+        case .webmAlpha: "WebM VP9 (Transparan Ringan)"
         }
     }
     /// Short name for a Donut Slice or a segmented control.
@@ -21,6 +26,7 @@ public enum VideoPreset: String, CaseIterable, Codable, Sendable {
         case .hevcAlpha: "HEVC Alpha"
         case .prores4444: "ProRes 4444"
         case .mp4Green: "MP4 Green"
+        case .webmAlpha: "WebM Alpha"
         }
     }
     public var hint: String {
@@ -28,12 +34,13 @@ public enum VideoPreset: String, CaseIterable, Codable, Sendable {
         case .hevcAlpha: "Transparan dan ringan. Untuk Safari dan Final Cut."
         case .prores4444: "Transparan, kualitas penuh. Untuk Premiere dan After Effects."
         case .mp4Green: "Latar hijau #00FF00, ringan, jalan di semua editor dan player."
+        case .webmAlpha: "Transparan dan ringan. Untuk browser, OBS, dan Premiere/After Effects (plugin)."
         }
     }
     public var outputSuffix: String {
-        switch self { case .hevcAlpha: "hevc_alpha"; case .prores4444: "prores4444"; case .mp4Green: "greenscreen" }
+        switch self { case .hevcAlpha: "hevc_alpha"; case .prores4444: "prores4444"; case .mp4Green: "greenscreen"; case .webmAlpha: "webm_alpha" }
     }
-    public var fileExtension: String { self == .mp4Green ? "mp4" : "mov" }
+    public var fileExtension: String { switch self { case .mp4Green: "mp4"; case .webmAlpha: "webm"; default: "mov" } }
 }
 
 /// How tight the cut-out hugs the subject; raw value = `smart-rembg --edge-mode`.

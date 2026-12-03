@@ -7,18 +7,50 @@ final class AppModel: ObservableObject {
     enum Tab: String, CaseIterable { case main = "Utama", settings = "Pengaturan" }
 
     let jobs: JobCenter
-    let engine = EngineSetup()
+    let engine: EngineSetup
+    let hardware = Hardware.detect()
+    @Published var showQuickSetup: Bool  // First-Run Quick Setup: on first launch, and whenever Pengaturan reopens it
+    @Published var usage: StorageUsage?  // nil while the folders are being measured
+    @Published var storageNote: String?
     @Published var trusted = AXIsProcessTrusted()
     @Published var notice: String?
     @Published var tab = Tab.main
     @Published var pending: [URL] = []  // dropped on the Popover, waiting for an action chip
     @Published var settings: AppSettings {
-        didSet { settings.save() }
+        didSet { settings.save(); if settings.profile != oldValue.profile { engine.refresh(profile: settings.profile) } }
     }
 
-    init(jobs: JobCenter, settings: AppSettings = .load()) {
+    init(jobs: JobCenter, settings: AppSettings = .load(installed: Setup.installedProfile())) {
         self.jobs = jobs
         self.settings = settings
+        engine = EngineSetup(profile: settings.profile)
+        showQuickSetup = !settings.hasCompletedOnboarding
+    }
+
+    /// "Simpan & Siapkan Engine" (install = true) or "Simpan & Lewati Dulu": the choices are already in `settings` (saved on every change).
+    func finishQuickSetup(install: Bool) {
+        settings.hasCompletedOnboarding = true
+        showQuickSetup = false
+        tab = .main
+        engine.refresh(profile: settings.profile)
+        if install, engine.status.canPrepare { engine.start(profile: settings.profile) }
+    }
+
+    func refreshUsage() {
+        usage = nil
+        Task { usage = await Task.detached { Storage.usage() }.value }
+    }
+
+    /// Deleting is the user's click plus this confirmation; `Storage` itself refuses to leave the PutaranFile folder or follow a symlink.
+    func remove(_ what: String, _ bytes: Int64, _ action: @escaping () throws -> Void) {
+        let a = NSAlert()
+        a.messageText = "Hapus \(what)?"
+        a.informativeText = "Membebaskan ±\(gb(bytes)). Bisa dipasang lagi kapan saja lewat Siapkan Engine."
+        a.addButton(withTitle: "Hapus"); a.addButton(withTitle: "Batal")
+        guard a.runModal() == .alertFirstButtonReturn else { return }
+        do { try action(); storageNote = "\(what) dihapus." } catch { storageNote = "\(error)" }
+        engine.refresh(profile: settings.profile)
+        refreshUsage()
     }
 
     /// Remove BG on photos and videos; the video format and edge mode come from Pengaturan.
@@ -216,17 +248,140 @@ private struct SetupCard: View {
                 Button("Batal") { setup.cancel() }.controlSize(.small)
             case .failed(let why):
                 Text(why).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
-                Button("Coba Lagi") { setup.start() }.controlSize(.small).disabled(!setup.status.canPrepare)
+                Button("Coba Lagi") { setup.start(profile: setup.profile) }.controlSize(.small).disabled(!setup.status.canPrepare)
             case .cancelled:
                 Text("Dibatalkan. Unduhan yang sudah masuk dilanjutkan saat Anda mencoba lagi.").font(.caption).foregroundStyle(.secondary)
-                Button("Siapkan Engine") { setup.start() }.controlSize(.small).disabled(!setup.status.canPrepare)
+                Button("Siapkan Engine") { setup.start(profile: setup.profile) }.controlSize(.small).disabled(!setup.status.canPrepare)
             case .idle:
-                Button("Siapkan Engine") { setup.start() }.controlSize(.small).disabled(!setup.status.canPrepare)
+                Button("Siapkan Engine") { setup.start(profile: setup.profile) }.controlSize(.small).disabled(!setup.status.canPrepare)
             }
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 12).fill(Color.orange.opacity(0.10)))
+    }
+}
+
+
+private func gb(_ b: Int64) -> String {
+    let f = ByteCountFormatter(); f.countStyle = .file; f.allowsNonnumericFormatting = false  // "0 KB", never "Zero KB"
+    return f.string(fromByteCount: b)
+}
+
+private func card<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
+    VStack(alignment: .leading, spacing: 8) {
+        Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+        content()
+    }
+    .padding(10)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.05)))
+}
+
+/// One screen with everything that matters, already filled with smart defaults: what runs where, how much disk to give, the four
+/// main settings. Shown once on first launch (`hasCompletedOnboarding`) and from Pengaturan at any time.
+private struct QuickSetupView: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Selamat datang di PutaranFile").font(.headline)
+                Text("Semua sudah terisi pilihan yang disarankan. Bisa diubah nanti di Pengaturan.").font(.caption).foregroundStyle(.secondary)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    card("Perangkat dan akselerasi") {
+                        Label(model.hardware.name, systemImage: "cpu").font(.callout)
+                        ForEach(model.hardware.lines(mode: model.settings.device), id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
+                        Picker("", selection: $model.settings.device) { ForEach(DeviceMode.allCases, id: \.self) { Text($0.title).tag($0) } }
+                            .pickerStyle(.segmented).labelsHidden()
+                    }
+                    card("Paket engine (hemat penyimpanan)") {
+                        ForEach(StorageProfile.allCases, id: \.self) { p in
+                            Button { model.settings.profile = p } label: {
+                                HStack(alignment: .top, spacing: 8) {
+                                    Image(systemName: model.settings.profile == p ? "largecircle.fill.circle" : "circle").foregroundStyle(model.settings.profile == p ? Color.accentColor : .secondary)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text("\(p.title) · ±\(gb(p.estimateBytes))").font(.callout)
+                                        Text(p.detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                                    }
+                                    Spacer(minLength: 0)
+                                }.contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                        }
+                        if let free = Runtime.freeBytes(at: Runtime.home()) { Text("Ruang kosong: \(gb(free))").font(.caption2).foregroundStyle(.tertiary) }
+                    }
+                    card("Pengaturan utama") {
+                        Text("Tingkat kompresi").font(.caption)
+                        Picker("", selection: $model.settings.compress) { ForEach(CompressLevel.allCases, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.segmented).labelsHidden()
+                        Text("Format video Remove BG").font(.caption)
+                        Picker("", selection: $model.settings.video) { ForEach(VideoPreset.offered, id: \.self) { Text($0.shortTitle).tag($0) } }.pickerStyle(.segmented).labelsHidden()
+                        Text("Ketajaman potongan").font(.caption)
+                        Picker("", selection: $model.settings.edge) { ForEach(EdgeMode.allCases, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.segmented).labelsHidden()
+                        OutputFolderPicker(model: model)
+                    }
+                }
+            }
+            .frame(height: 400)
+            VStack(spacing: 6) {
+                Button { model.finishQuickSetup(install: true) } label: { Text("Simpan & Siapkan Engine").frame(maxWidth: .infinity) }
+                    .buttonStyle(.borderedProminent)
+                Button { model.finishQuickSetup(install: false) } label: { Text("Simpan & Lewati Dulu").frame(maxWidth: .infinity) }
+            }
+            .controlSize(.large)
+        }
+    }
+}
+
+private struct OutputFolderPicker: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        Text("Lokasi simpan output").font(.caption)
+        Picker("", selection: Binding(get: { model.settings.outputFolder != nil },
+                                      set: { custom in
+                                          if !custom { model.settings.outputFolder = nil } else if model.settings.outputFolder == nil { model.chooseOutputFolder() }
+                                      })) {
+            Text("Folder yang sama").tag(false)
+            Text("Folder khusus").tag(true)
+        }
+        .pickerStyle(.segmented).labelsHidden()
+        if let f = model.settings.outputFolder {
+            HStack {
+                Text(f.path).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 4)
+                Button("Ganti…", action: model.chooseOutputFolder).controlSize(.small)
+            }
+        } else {
+            Text("Hasil disimpan di samping file sumber.").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// Where the disk goes, and the two ways to get it back.
+private struct StorageSection: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Penyimpanan").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            if let u = model.usage {
+                Text("PutaranFile memakai \(gb(u.total))").font(.callout)
+                ForEach([("Konverter filee", u.filee), ("Model Foto (BiRefNet)", u.photoModel), ("Mesin Python (Foto)", u.engine), ("Modul Video (PyTorch, MatAnyone)", u.video)], id: \.0) { r in
+                    HStack { Text(r.0); Spacer(); Text(gb(r.1)).foregroundStyle(.secondary) }.font(.caption)
+                }
+                HStack {
+                    Button("Hapus Modul Video") { model.remove("modul Video", u.video) { try Storage.removeVideo() } }.disabled(u.video == 0)
+                    Button("Hapus Semua AI") { model.remove("semua mesin dan model AI", u.photoModel + u.engine + u.video) { try Storage.removeAI() } }.disabled(u.engine + u.video + u.photoModel == 0)
+                }.controlSize(.small)
+            } else {
+                HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Menghitung…").font(.caption).foregroundStyle(.secondary) }
+            }
+            if let n = model.storageNote { Text(n).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
+            Button("Buka Pengaturan Awal…") { model.showQuickSetup = true }.controlSize(.small)
+        }
+        .onAppear { model.refreshUsage() }
     }
 }
 
@@ -286,7 +441,7 @@ private struct SettingsTab: View {
             }
             section("Format Video Remove BG") {
                 Picker("", selection: $model.settings.video) {
-                    ForEach(VideoPreset.allCases, id: \.self) { Text($0.title).tag($0) }
+                    ForEach(VideoPreset.offered, id: \.self) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.radioGroup).labelsHidden()
                 Text(model.settings.video.hint).font(.caption).foregroundStyle(.secondary)
@@ -300,25 +455,9 @@ private struct SettingsTab: View {
                 Text("Foto, video, dan audio mengikuti tingkat ini. PDF punya satu mode saja. PNG: Ringan tanpa kehilangan piksel, lainnya mengurangi jumlah warna.")
                     .font(.caption2).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
             }
-            section("Lokasi Output") {
-                Picker("", selection: Binding(get: { model.settings.outputFolder != nil },
-                                              set: { custom in
-                                                  if !custom { model.settings.outputFolder = nil } else if model.settings.outputFolder == nil { model.chooseOutputFolder() }
-                                              })) {
-                    Text("Folder yang sama").tag(false)
-                    Text("Folder khusus").tag(true)
-                }
-                .pickerStyle(.segmented).labelsHidden()
-                if let f = model.settings.outputFolder {
-                    HStack {
-                        Text(f.path).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                        Spacer(minLength: 4)
-                        Button("Ganti…", action: model.chooseOutputFolder).controlSize(.small)
-                    }
-                } else {
-                    Text("Hasil disimpan di samping file sumber.").font(.caption).foregroundStyle(.secondary)
-                }
-            }
+            section("Lokasi Output") { OutputFolderPicker(model: model) }
+            Divider()
+            StorageSection(model: model)
             Text("Seret tetap satu langkah: pengaturan ini hanya menentukan nilai bawaan di baliknya.")
                 .font(.caption2).foregroundStyle(.tertiary)
         }
@@ -331,12 +470,15 @@ struct PopoverView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Picker("", selection: $model.tab) {
-                ForEach(AppModel.Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            if !model.showQuickSetup {
+                Picker("", selection: $model.tab) {
+                    ForEach(AppModel.Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented).labelsHidden()
             }
-            .pickerStyle(.segmented).labelsHidden()
 
-            if model.tab == .main { MainTab(model: model, jobs: jobs, setup: model.engine) } else { SettingsTab(model: model) }
+            if model.showQuickSetup { QuickSetupView(model: model) }
+            else if model.tab == .main { MainTab(model: model, jobs: jobs, setup: model.engine) } else { SettingsTab(model: model) }
 
             Divider()
             HStack(alignment: .center) {
