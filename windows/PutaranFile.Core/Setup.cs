@@ -10,7 +10,8 @@ namespace PutaranFile.Core;
 /// (filee, the Python engine, the AI models). ffmpeg and Python 3.12 belong to the user: we show the winget command.</summary>
 public enum EnginePart { Filee, Ffmpeg, Python, Engine, Models }
 
-public sealed record EngineItem(EnginePart Part, bool Ok, string Title, string Detail, string? Fix);
+/// <param name="Bundled">Ready because the app package carries it ("Siap Pakai (Bundled)"): nothing to download.</param>
+public sealed record EngineItem(EnginePart Part, bool Ok, string Title, string Detail, string? Fix, bool Bundled = false);
 
 public sealed class EngineStatus
 {
@@ -67,13 +68,55 @@ public static class Setup
     /// <summary>Folders whose presence says <c>pip install</c> got to the end (a cancelled install leaves a venv without them).</summary>
     public static string[] EngineMarkers(StorageProfile p) => p == StorageProfile.Full ? new[] { "onnxruntime", "pymatting", "cv2", "torch" } : new[] { "onnxruntime", "pymatting", "cv2" };
 
-    public static bool EngineReady(StorageProfile p, Env? env = null) =>
-        File.Exists(Runtime.VenvPython(env))
-        && EngineMarkers(p).All(m => Directory.Exists(Path.Combine(Runtime.SitePackages(env), m)))
-        && (p != StorageProfile.Full || Directory.Exists(Path.Combine(Runtime.Rembg(env), "vendor", "MatAnyone", "matanyone")));
+    /// <summary>Ready = an interpreter has every marker for <paramref name="p"/> (the bundled Python plus the Video module, or a v0.2.0 venv) and, for video, the MatAnyone source.
+    /// <c>Bundled</c>: the app package alone covers it (no Video module download needed).</summary>
+    public static (bool Ok, bool Bundled) EngineState(StorageProfile p, Env? env = null)
+    {
+        var roots = (Runtime.Bundled(env) is { } b ? new[] { b } : Array.Empty<string>()).Append(Runtime.Home(env));
+        var vendor = roots.Any(r => Directory.Exists(Path.Combine(r, "smart-rembg", "vendor", "MatAnyone", "matanyone")));
+        if (Runtime.Engine(EngineMarkers(p), env) is not { } e || (p == StorageProfile.Full && !vendor)) return (false, false);
+        return (true, e.Bundled && EngineMarkers(p).All(m => Directory.Exists(Path.Combine(Runtime.BundledSite(env), m))));
+    }
 
-    public static bool ModelsReady(StorageProfile p, Env? env = null) =>
-        Models(p).All(m => { var f = Path.Combine(Runtime.Rembg(env), "models", m.Path); return File.Exists(f) && new FileInfo(f).Length == m.Bytes; });
+    public static bool EngineReady(StorageProfile p, Env? env = null) => EngineState(p, env).Ok;
+
+    /// <summary>Model folders in layer order: the app package, then app data.</summary>
+    public static IEnumerable<string> ModelDirs(Env? env = null)
+    {
+        if (Runtime.Bundled(env) is { } b) yield return Path.Combine(b, "smart-rembg", "models");
+        yield return Path.Combine(Runtime.Rembg(env), "models");
+    }
+
+    static string Folder(string path) => Path.GetDirectoryName(path.Replace('/', Path.DirectorySeparatorChar)) ?? "";
+
+    /// <summary>The layer that holds <paramref name="path"/> AND the files it must sit with (MatAnyone's weights and config) at their exact sizes: a short file is not a model.</summary>
+    public static string? ModelDir(string path, Env? env = null)
+    {
+        var group = ModelFiles.Where(f => Folder(f.Path) == Folder(path)).ToArray();
+        return ModelDirs(env).FirstOrDefault(d => group.All(f => { var p = Path.Combine(d, f.Path.Replace('/', Path.DirectorySeparatorChar)); return File.Exists(p) && new FileInfo(p).Length == f.Bytes; }));
+    }
+
+    public static (bool Ok, bool Bundled) ModelsState(StorageProfile p, Env? env = null)
+    {
+        var dirs = Models(p).Select(m => ModelDir(m.Path, env)).ToList();
+        var app = Runtime.Bundled(env) is { } b ? Path.Combine(b, "smart-rembg", "models") : null;
+        return (dirs.All(d => d is not null), app is not null && dirs.All(d => d == app));
+    }
+
+    public static bool ModelsReady(StorageProfile p, Env? env = null) => ModelsState(p, env).Ok;
+
+    /// <summary>What <paramref name="p"/> still has to download: nothing when the app package (or an earlier install) already covers it.</summary>
+    public static long DownloadBytes(StorageProfile p, Env? env = null)
+    {
+        var st = Status(p, env);
+        long n = st.IsOk(EnginePart.Filee) ? 0 : 180_000_000;
+        if (p != StorageProfile.Core)
+        {
+            if (!st.IsOk(EnginePart.Engine)) n += p == StorageProfile.Full ? 1_700_000_000 : 400_000_000;
+            n += Models(p).Where(m => ModelDir(m.Path, env) is null).Sum(m => m.Bytes);
+        }
+        return n;
+    }
 
     /// <summary>The biggest profile whose pieces are all on disk (null when not even filee is).</summary>
     public static StorageProfile? InstalledProfile(Env? env = null) =>
@@ -87,22 +130,26 @@ public static class Setup
     {
         var ffmpeg = Runtime.Ffmpeg(env);
         var python = profile == StorageProfile.Core ? null : Runtime.Python(env);
+        bool InApp(string? p) => p is not null && Runtime.Bundled(env) is { } b && Path.GetFullPath(p).StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(b)) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+        const string Ready = "Siap Pakai (Bundled)";
         var missing = new List<string>();
         if (ffmpeg is null) missing.Add("ffmpeg");
         if (profile != StorageProfile.Core && python is null) missing.Add("python");
         var how = missing.Count == 0 ? null : Runtime.InstallCommand(missing);
         var full = profile == StorageProfile.Full;
+        var filee = File.Exists(Runtime.FileeCli(env)) ? Runtime.FileeCli(env) : null;
         var items = new List<EngineItem>
         {
-            new(EnginePart.Filee, File.Exists(Runtime.FileeCli(env)), "Konverter filee", File.Exists(Runtime.FileeCli(env)) ? "Terpasang" : "Belum ada · unduh ±180 MB, diperiksa SHA256", null),
-            new(EnginePart.Ffmpeg, ffmpeg is not null, "ffmpeg", ffmpeg is null ? "Untuk video, audio, dan Kompres. Pasang lewat terminal:" : Path.GetDirectoryName(ffmpeg)!, ffmpeg is null ? how : null),
+            new(EnginePart.Filee, filee is not null, "Konverter filee", filee is null ? "Belum ada · unduh ±180 MB, diperiksa SHA256" : InApp(filee) ? Ready : "Terpasang", null, InApp(filee)),
+            new(EnginePart.Ffmpeg, ffmpeg is not null, "ffmpeg", ffmpeg is null ? "Untuk video, audio, dan Kompres. Pasang lewat terminal:" : InApp(ffmpeg) ? Ready : Path.GetDirectoryName(ffmpeg)!, ffmpeg is null ? how : null, InApp(ffmpeg)),
         };
         if (profile != StorageProfile.Core)
         {
-            var eng = EngineReady(profile, env); var mod = ModelsReady(profile, env);
-            items.Add(new(EnginePart.Python, python is not null, "Python 3.12", python is null ? "Untuk mesin AI Remove BG. Pasang lewat terminal:" : Path.GetDirectoryName(python)!, python is null ? how : null));
-            items.Add(new(EnginePart.Engine, eng, "Mesin AI", eng ? "Terpasang" : full ? "Belum ada · unduh library Python (PyTorch ikut)" : "Belum ada · unduh ±0,3 GB library Python", null));
-            items.Add(new(EnginePart.Models, mod, "Model AI", mod ? (full ? "BiRefNet dan MatAnyone" : "BiRefNet") : full ? "Belum ada · unduh ±1,1 GB (BiRefNet, MatAnyone)" : "Belum ada · unduh ±1,0 GB (BiRefNet)", null));
+            var eng = EngineState(profile, env); var mod = ModelsState(profile, env);
+            var appPython = File.Exists(Runtime.BundledPython(env));  // the app carries Python: only the Video module can be missing
+            items.Add(new(EnginePart.Python, python is not null, "Python 3.12", python is null ? "Untuk mesin AI Remove BG. Pasang lewat terminal:" : InApp(python) ? Ready : Path.GetDirectoryName(python)!, python is null ? how : null, InApp(python)));
+            items.Add(new(EnginePart.Engine, eng.Ok, "Mesin AI", !eng.Ok ? (appPython ? "Modul Video belum ada · 1 klik, unduh PyTorch" : full ? "Belum ada · unduh library Python (PyTorch ikut)" : "Belum ada · unduh ±0,3 GB library Python") : eng.Bundled ? Ready : "Terpasang", null, eng.Ok && eng.Bundled));
+            items.Add(new(EnginePart.Models, mod.Ok, "Model AI", !mod.Ok ? (full ? "Belum ada · unduh ±1,1 GB (BiRefNet, MatAnyone)" : "Belum ada · unduh ±1,0 GB (BiRefNet)") : mod.Bundled ? Ready : full ? "BiRefNet dan MatAnyone" : "BiRefNet", null, mod.Ok && mod.Bundled));
         }
         return new EngineStatus(items);
     }
@@ -164,10 +211,11 @@ public sealed class SetupRunner
     {
         var st = Setup.Status(profile, _env); var python = profile != StorageProfile.Core;
         var hw = _hardware(DeviceMode.Auto);
+        var appPython = File.Exists(Runtime.BundledPython(_env)) ? Runtime.BundledPython(_env) : null;
         long need = 0;
         if (!st.IsOk(EnginePart.Filee)) need += 600_000_000;
         if (python && !st.IsOk(EnginePart.Engine)) need += profile == StorageProfile.Full ? (hw.Vendor == "nvidia" ? 6_000_000_000 : 2_000_000_000) : 700_000_000;
-        if (python && !st.IsOk(EnginePart.Models)) need += profile == StorageProfile.Full ? 1_200_000_000 : 1_000_000_000;
+        if (python) need += Setup.Models(profile).Where(m => Setup.ModelDir(m.Path, _env) is null).Sum(m => m.Bytes);  // only what no layer has yet
         if (Runtime.FreeBytes(Home) is { } free && free < need + 500_000_000)
             throw new SetupException($"Ruang disk kurang: butuh ±{(need + 500_000_000) / 1e9:0.0} GB, tersedia {free / 1e9:0.0} GB.");
         Directory.CreateDirectory(Downloads);
@@ -177,33 +225,62 @@ public sealed class SetupRunner
         if (!st.IsOk(EnginePart.Filee)) await InstallFileeAsync(Span(0, 0.12, "Mengunduh filee"), ct);
         if (python && !st.IsOk(EnginePart.Engine))
         {
-            var py = Runtime.Python(_env) ?? throw new SetupException("Python 3.12 belum ada. Pasang dulu (lihat perintah di atas).");
-            report(0.12, "Menyiapkan skrip");
-            SyncScripts();
-            if (profile == StorageProfile.Full) { report(0.13, "Mengunduh MatAnyone"); await InstallMatAnyoneAsync(ct); }
-            if (!File.Exists(Runtime.VenvPython(_env)))
+            if (appPython is not null)
             {
-                report(0.14, "Membuat venv Python");
-                Check(await ExecAsync(py, new[] { "-P", "-m", "venv", Path.Combine(Rembg, ".venv") }, ct: ct), "Membuat venv gagal");
+                // the app package carries the photo engine: only the Video module (PyTorch, MatAnyone) is added, into app data
+                if (Runtime.Engine(Setup.EngineMarkers(StorageProfile.Photo), _env)?.Bundled != true) throw new SetupException("Paket mesin di app ini tidak lengkap. Unduh ulang app-nya.");
+                report(0.13, "Mengunduh MatAnyone"); await InstallMatAnyoneAsync(ct);
+                await InstallVideoModuleAsync(appPython, Hardware.Plan(hw, StorageProfile.Full).TorchIndex, Span(0.16, 0.60, "Memasang modul Video (PyTorch)"), ct);
             }
-            await PipInstallAsync(profile, hw, Span(0.16, 0.60, "Memasang library Python"), ct);
+            else
+            {
+                var py = Runtime.Python(_env) ?? throw new SetupException("Python 3.12 belum ada. Pasang dulu (lihat perintah di atas).");
+                report(0.12, "Menyiapkan skrip");
+                SyncScripts();
+                if (profile == StorageProfile.Full) { report(0.13, "Mengunduh MatAnyone"); await InstallMatAnyoneAsync(ct); }
+                if (!File.Exists(Runtime.VenvPython(_env)))
+                {
+                    report(0.14, "Membuat venv Python");
+                    Check(await ExecAsync(py, new[] { "-P", "-m", "venv", Path.Combine(Rembg, ".venv") }, ct: ct), "Membuat venv gagal");
+                }
+                await PipInstallAsync(profile, hw, Span(0.16, 0.60, "Memasang library Python"), ct);
+            }
         }
-        if (python && !st.IsOk(EnginePart.Models))
+        if (python && !Setup.Status(profile, _env).IsOk(EnginePart.Models))
         {
-            if (!File.Exists(Runtime.VenvPython(_env))) throw new SetupException("Mesin AI belum siap, model belum bisa diunduh.");
-            Check(await ExecAsync(Runtime.VenvPython(_env), new[] { "-P", "-m", "smart_rembg", "setup", "--profile", profile.Wire() }, py: true,
+            var eng = Runtime.Engine(Setup.EngineMarkers(StorageProfile.Photo), _env) ?? throw new SetupException("Mesin AI belum siap, model belum bisa diunduh.");
+            Check(await ExecAsync(eng.Python, new[] { "-P", "-m", "smart_rembg", "setup", "--profile", profile.Wire() }, py: true, engine: eng,
                 watch: (Path.Combine(Rembg, "models"), Setup.ModelBytes(profile), Span(0.60, 0.97, "Mengunduh model AI")), ct: ct), "Mengunduh model gagal");
         }
         if (python && Runtime.Ffmpeg(_env) is not null && Setup.Status(profile, _env).IsOk(EnginePart.Engine))
         {
             report(0.97, "Memeriksa mesin AI");
-            var o = await ExecAsync(Runtime.VenvPython(_env), new[] { "-P", "-m", "smart_rembg", "doctor", "--profile", profile.Wire() }, py: true, ct: ct);
+            var eng = Runtime.Engine(Setup.EngineMarkers(profile), _env)!;
+            var o = await ExecAsync(eng.Python, new[] { "-P", "-m", "smart_rembg", "doctor", "--profile", profile.Wire() }, py: true, engine: eng, ct: ct);
             foreach (var line in o.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries))
                 if (JobEvent.Decode(line.Trim()) is { Kind: EventKind.Doctor, Ok: false } d) throw new SetupException("Pemeriksaan gagal: " + string.Join(", ", d.Missing ?? Array.Empty<string>()));
         }
         try { Directory.Delete(Downloads, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         report(1, "Selesai");
     }
+
+    /// <summary>"Upgrade Video ke Akselerasi CUDA": PyTorch's CUDA wheel into <c>video-site</c>, which shadows the CPU PyTorch of the Full package. NVIDIA only.</summary>
+    public async Task UpgradeVideoToCudaAsync(Action<double, string> report, CancellationToken ct = default)
+    {
+        var hw = _hardware(DeviceMode.Auto);
+        if (hw.Vendor != "nvidia") throw new SetupException("Tidak ada GPU NVIDIA yang terdeteksi.");
+        var py = File.Exists(Runtime.BundledPython(_env)) ? Runtime.BundledPython(_env) : throw new SetupException("Upgrade ini untuk paket yang membawa Python sendiri.");
+        if (Runtime.FreeBytes(Home) is { } free && free < 6_500_000_000) throw new SetupException($"Ruang disk kurang: butuh ±6,5 GB, tersedia {free / 1e9:0.0} GB.");
+        Directory.CreateDirectory(Downloads);
+        report(0, "Memeriksa");
+        await InstallMatAnyoneAsync(ct);
+        await InstallVideoModuleAsync(py, Hardware.Plan(hw, StorageProfile.Full).TorchIndex, f => report(Math.Clamp(f, 0, 1) * 0.97, "Memasang PyTorch CUDA"), ct);
+        try { Directory.Delete(Downloads, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        report(1, "Selesai");
+    }
+
+    /// <summary>True when the Video module in app data is a CUDA build.</summary>
+    public static bool VideoIsCuda(Env? env = null) => File.Exists(Path.Combine(Runtime.VideoSite(env), "torch", "lib", "torch_cuda.dll"));
 
     // ---- steps
 
@@ -284,6 +361,31 @@ public sealed class SetupRunner
         Directory.Move(stage, vendor);
     }
 
+    /// <summary>PyTorch and MatAnyone's dependencies into <c>video-site</c> (app data) with the Python of the app package. Built in <c>video-site.part</c> and renamed when pip finished,
+    /// so a cancelled or failed install never leaves a folder that looks complete (the engine check looks for <c>torch</c> in it) and an older module stays until the new one is whole.</summary>
+    internal async Task InstallVideoModuleAsync(string python, string? torchIndex, Action<double> progress, CancellationToken ct)
+    {
+        var site = Runtime.VideoSite(_env); var part = site + ".part";
+        var lockFile = Path.Combine(Runtime.Bundled(_env) is { } b ? Path.Combine(b, "smart-rembg") : Rembg, "requirements.video.lock.txt");
+        var total = (File.Exists(lockFile) ? File.ReadAllLines(lockFile) : Array.Empty<string>()).Count(l => l.Trim().Length > 0 && !l.StartsWith('#')) + 2;
+        if (total <= 2) throw new SetupException("requirements.video.lock.txt kosong atau tidak ada.");
+        if (Directory.Exists(part)) Directory.Delete(part, true);
+        int collecting = 0, downloading = 0;
+        void Line(string line)
+        {
+            if (line.StartsWith("Collecting ")) progress(0.10 * Math.Min((double)++collecting / total, 1));
+            else if (line.StartsWith("Downloading ") && !line.Contains(".metadata")) progress(0.10 + 0.70 * Math.Min((double)++downloading / total, 1));
+            else if (line.StartsWith("Installing collected")) progress(0.88);
+        }
+        var common = new List<string> { "-P", "-m", "pip", "install", "--no-cache-dir", "--disable-pip-version-check", "--progress-bar", "off", "--target", part };
+        Check(await ExecAsync(python, common.Concat(new[] { "-r", lockFile }), lines: Line, ct: ct), "pip install gagal");
+        // PyTorch from its own index (the CPU wheel, or the CUDA one for an NVIDIA GPU) and without dependencies: those are in the video lock above
+        Check(await ExecAsync(python, common.Concat(torchIndex is null ? Array.Empty<string>() : new[] { "--index-url", torchIndex }).Concat(new[] { "--no-deps", InstallPlan.TorchVersion, InstallPlan.TorchVisionVersion }), lines: Line, ct: ct), "pip install torch gagal");
+        if (Directory.Exists(site)) Directory.Delete(site, true);
+        Directory.Move(part, site);
+        progress(1);
+    }
+
     async Task PipInstallAsync(StorageProfile profile, HardwareInfo hw, Action<double> progress, CancellationToken ct)
     {
         var plan = Hardware.Plan(hw, profile);
@@ -319,10 +421,11 @@ public sealed class SetupRunner
 
     /// <summary>One external program, cancellable. <c>watch</c>: a folder whose growing size is the progress (smart-rembg setup).</summary>
     async Task<ProcessOutcome> ExecAsync(string exe, IEnumerable<string> args, bool py = false, Action<string>? lines = null,
-        (string Dir, long Total, Action<double> Progress)? watch = null, CancellationToken ct = default)
+        (string Dir, long Total, Action<double> Progress)? watch = null, CancellationToken ct = default, Runtime.EnginePython? engine = null)
     {
         var env = Runtime.Environment_(_env);
-        env["PYTHONPATH"] = Rembg;  // with -P: the scripts folder, never the caller's cwd
+        // with -P: the scripts folder (the app package's, else the copy in app data) and the Video module's folder, never the caller's cwd
+        env["PYTHONPATH"] = string.Join(Path.PathSeparator, new[] { Runtime.ScriptsDir(_env) }.Concat((engine?.Site ?? Array.Empty<string>()).Where(Directory.Exists)));
         env["NUMBA_CACHE_DIR"] = Path.Combine(Rembg, ".numba-cache");
         env["PIP_NO_CACHE_DIR"] = "1";
         var runner = new ProcessRunner(exe, args, env, stdoutLines: lines, stderrEvents: l => { lines?.Invoke(l); return null; }, captureStdout: true);
@@ -359,10 +462,14 @@ public sealed class SetupRunner
     }
 }
 
-public sealed record StorageUsage(long Filee = 0, long PhotoModel = 0, long Engine = 0, long Video = 0)
+/// <param name="Bundled">Inside the app package (not app data): shown, but deleting the app is how it goes away.</param>
+public sealed record StorageUsage(long Filee = 0, long PhotoModel = 0, long Engine = 0, long Video = 0, long Bundled = 0)
 {
     public long Total => Filee + PhotoModel + Engine + Video;
 }
+
+/// <summary>A copy in app data that the app package already provides (same SHA256, or an engine the package covers): safe to delete, the bundled one is used.</summary>
+public sealed record Duplicate(string Path, string Title, long Bytes);
 
 /// <summary>Disk the PutaranFile runtime uses, and the two things the user can throw away to get it back.</summary>
 public static class Storage
@@ -376,6 +483,7 @@ public static class Storage
     {
         yield return Path.Combine(Runtime.Rembg(env), "vendor", "MatAnyone");
         yield return Path.Combine(Runtime.Rembg(env), "models", "matanyone");
+        yield return Runtime.VideoSite(env);  // the Video module added on top of the app package's Python
         var site = Runtime.SitePackages(env);
         if (Directory.Exists(site)) foreach (var e in Directory.EnumerateFileSystemEntries(site).Where(e => IsVideoPackage(Path.GetFileName(e)))) yield return e;
     }
@@ -388,8 +496,73 @@ public static class Storage
         var torchPart = video.Where(p => p.StartsWith(site, StringComparison.OrdinalIgnoreCase)).Sum(SetupRunner.DirSize);
         var venv = SetupRunner.DirSize(Path.Combine(Runtime.Rembg(env), ".venv"));
         return new StorageUsage(SetupRunner.DirSize(Path.Combine(Runtime.Home(env), "filee")),
-            SetupRunner.DirSize(Path.Combine(Runtime.Rembg(env), "models", "BiRefNet-general.onnx")), Math.Max(venv - torchPart, 0), video.Sum(SetupRunner.DirSize));
+            SetupRunner.DirSize(Path.Combine(Runtime.Rembg(env), "models", "BiRefNet-general.onnx")), Math.Max(venv - torchPart, 0), video.Sum(SetupRunner.DirSize),
+            Runtime.Bundled(env) is { } b ? SetupRunner.DirSize(b) : 0);
     }
+
+    // ---- duplicates (an upgrade from v0.2.0 leaves a second copy of what the app package now carries)
+
+    /// <summary>SHA256 of the sorted lines <c>relative/path|size</c> of every regular file under <paramref name="dir"/> (links skipped): "the same release" without hashing 180 MB.
+    /// <c>scripts/make-manifest.py</c> writes the same digest for the bundled folder.</summary>
+    internal static string TreeDigest(string dir)
+    {
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dir)) + Path.DirectorySeparatorChar;
+        var lines = new DirectoryInfo(dir).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }).Where(f => f.LinkTarget is null)
+            .Select(f => $"{f.FullName[root.Length..].Replace(Path.DirectorySeparatorChar, '/')}|{f.Length}\n").ToList();
+        lines.Sort(StringComparer.Ordinal);
+        return Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Concat(lines)))).ToLowerInvariant();
+    }
+
+    /// <summary>SHA256 of a big file, remembered by path + size + mtime so the startup scan costs one hash per file, not one per launch.</summary>
+    internal static string? CachedSha256(string file, Env? env)
+    {
+        var cache = Path.Combine(Runtime.Home(env), ".hash-cache.json");
+        var known = new Dictionary<string, string>();
+        try { if (File.Exists(cache)) known = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(cache)) ?? known; } catch (Exception e) when (e is IOException or System.Text.Json.JsonException) { }
+        FileInfo fi;
+        try { fi = new FileInfo(file); if (!fi.Exists) return null; } catch (IOException) { return null; }
+        var key = $"{file}|{fi.Length}|{fi.LastWriteTimeUtc.Ticks}";
+        if (known.TryGetValue(key, out var h)) return h;
+        try { h = SetupRunner.Sha256Async(file, CancellationToken.None).GetAwaiter().GetResult(); } catch (IOException) { return null; }
+        known = known.Where(kv => !kv.Key.StartsWith(file + "|")).ToDictionary(kv => kv.Key, kv => kv.Value);
+        known[key] = h;
+        try { File.WriteAllText(cache, System.Text.Json.JsonSerializer.Serialize(known)); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return h;
+    }
+
+    /// <summary>What app data holds that the app package already provides. Walks and hashes files: call it off the UI thread. Empty without a bundled runtime.</summary>
+    public static List<Duplicate> Duplicates(Env? env = null)
+    {
+        var found = new List<Duplicate>();
+        if (Runtime.Bundled(env) is not { } b || !File.Exists(Path.Combine(b, "manifest.json"))) return found;
+        Dictionary<string, (long Bytes, string Sha)> m; string? fileeTree = null;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(b, "manifest.json")));
+            m = doc.RootElement.GetProperty("files").EnumerateObject().ToDictionary(p => p.Name, p => (p.Value.GetProperty("bytes").GetInt64(), p.Value.GetProperty("sha256").GetString() ?? ""));
+            if (doc.RootElement.TryGetProperty("trees", out var trees) && trees.TryGetProperty("filee", out var ft)) fileeTree = ft.GetString();
+        }
+        catch (Exception e) when (e is IOException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException) { return found; }
+        var home = Runtime.Home(env); var rembg = Runtime.Rembg(env);
+        string Full(string rel) => Path.Combine(home, rel.Replace('/', Path.DirectorySeparatorChar));
+        bool Same(string rel) => m.TryGetValue(rel, out var e) && SetupRunner.DirSize(Full(rel)) == e.Bytes && CachedSha256(Full(rel), env) == e.Sha;  // same relative path, exact size, same SHA256
+        if (Same("smart-rembg/models/BiRefNet-general.onnx")) found.Add(new(Path.Combine(rembg, "models", "BiRefNet-general.onnx"), "Model BiRefNet", SetupRunner.DirSize(Path.Combine(rembg, "models", "BiRefNet-general.onnx"))));
+        if (Same("smart-rembg/models/matanyone/model.safetensors") && m.ContainsKey("smart-rembg/models/matanyone/config.json"))
+            found.Add(new(Path.Combine(rembg, "models", "matanyone"), "Model MatAnyone", SetupRunner.DirSize(Path.Combine(rembg, "models", "matanyone"))));
+        if (fileeTree is not null && Directory.Exists(Path.Combine(home, "filee")) && TreeDigest(Path.Combine(home, "filee")) == fileeTree)  // the same release, file by file
+            found.Add(new(Path.Combine(home, "filee"), "Konverter filee", SetupRunner.DirSize(Path.Combine(home, "filee"))));
+        var venv = Path.Combine(rembg, ".venv");
+        if (Directory.Exists(venv) && File.Exists(Runtime.BundledPython(env)))
+        {
+            // a v0.2.0 venv is redundant once the app package's own Python has everything the venv had; one with PyTorch is NOT while the package lacks it
+            var needs = Setup.EngineMarkers(Directory.Exists(Path.Combine(Runtime.SitePackages(env), "torch")) ? StorageProfile.Full : StorageProfile.Photo);
+            if (needs.All(x => Directory.Exists(Path.Combine(Runtime.BundledSite(env), x)))) found.Add(new(venv, "Mesin Python v0.2.0 (venv)", SetupRunner.DirSize(venv)));
+        }
+        return found;
+    }
+
+    /// <summary>Deletes duplicates, inside the runtime home only. Settings, Recent and the Donut's learned order are not in these folders and are never touched.</summary>
+    public static void RemoveDuplicates(IEnumerable<Duplicate> d, Env? env = null) => GuardedRemove(d.Select(x => x.Path).ToList(), Runtime.Home(env));
 
     /// <summary>Only ever deletes inside the runtime home, and never through a link (a developer's <c>smart-rembg</c> may be a junction to a checkout with a 3 GB venv:
     /// that must survive a click on "Hapus").</summary>
@@ -411,5 +584,5 @@ public static class Storage
 
     /// <summary>"Hapus semua AI": the venv, every model and MatAnyone. The scripts and filee stay, so conversions keep working.</summary>
     public static void RemoveAi(Env? env = null) =>
-        GuardedRemove(new[] { ".venv", "models", "vendor", ".numba-cache" }.Select(d => Path.Combine(Runtime.Rembg(env), d)).ToList(), Runtime.Home(env));
+        GuardedRemove(new[] { ".venv", "models", "vendor", ".numba-cache" }.Select(d => Path.Combine(Runtime.Rembg(env), d)).Append(Runtime.VideoSite(env)).ToList(), Runtime.Home(env));
 }

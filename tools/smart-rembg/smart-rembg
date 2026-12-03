@@ -1,8 +1,13 @@
 #!/bin/bash
 # Entry point. `exec` keeps the Python process as this PID, so signals sent to it land directly on Python.
+# The app picks the interpreter (SMART_REMBG_PYTHON: the one in the app package, or a v0.2.0 venv) and any extra site dir for the
+# Video module (SMART_REMBG_SITE). Run by hand from a checkout, it falls back to ./.venv.
 D="$(cd "$(dirname "$0")" && pwd)"
-export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"   # GUI-launched apps do not have the Homebrew PATH
+export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"   # fallback only: the app already put its bundled bin dir first
 export PYTORCH_ENABLE_MPS_FALLBACK=1
-export NUMBA_CACHE_DIR="$D/.numba-cache"
+# the scripts may live in a read-only app package: caches go to the app-data folder, never next to the scripts
+H="${PUTARANFILE_HOME:-$D}"
+export NUMBA_CACHE_DIR="${NUMBA_CACHE_DIR:-$H/.numba-cache}"
+[ -n "$PUTARANFILE_HOME" ] && export PYTHONPYCACHEPREFIX="${PYTHONPYCACHEPREFIX:-$PUTARANFILE_HOME/.pycache}"
 # -P: never put the caller's cwd on sys.path (untrusted-directory safety)
-exec env PYTHONPATH="$D" "$D/.venv/bin/python" -P -m smart_rembg "$@"
+exec env PYTHONPATH="$D${SMART_REMBG_SITE:+:$SMART_REMBG_SITE}" "${SMART_REMBG_PYTHON:-$D/.venv/bin/python}" -P -m smart_rembg "$@"

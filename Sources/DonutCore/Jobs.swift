@@ -67,7 +67,11 @@ public enum Sidecar {
         switch job.engine {
         case .rembg:
             guard let t = locate() else { throw ToolMissing(name: "smart-rembg") }
-            return ProcessRunner(executable: t.path, arguments: args, environment: Runtime.environment())
+            // the interpreter that has what THIS job needs (the bundled Python, or a v0.2.0 venv for video); a dev checkout falls back to its own .venv
+            let video: Bool = { if case .removeBG(.video) = job.action { return true } else { return false } }()
+            let engine = Runtime.engine(markers: Setup.engineMarkers(video ? .full : .photo))
+            if engine == nil, Runtime.bundled() != nil { throw ToolMissing(name: video ? "mesin AI Video" : "mesin AI Foto") }
+            return ProcessRunner(executable: t.path, arguments: args, environment: Runtime.environment(engine: engine))
         case .filee:
             guard let t = locateFilee() else { throw ToolMissing(name: "filee") }
             return ProcessRunner(executable: t.path, arguments: args, environment: Runtime.environment(), captureStdout: true)
@@ -98,11 +102,12 @@ public enum Sidecar {
     /// ffmpeg from `~/Library/Application Support/PutaranFile/bin`, Homebrew or `/usr/local`; `PUTARANFILE_FFMPEG` overrides.
     public static func locateFFmpeg(env: [String: String] = Runtime.processEnv) -> URL? { Runtime.ffmpeg(env: env) }
 
-    /// `relative` is the executable's path inside a `tools`-shaped dir. Searched in this order: `PUTARANFILE_TOOLS`, the runtime
+    /// `relative` is the executable's path inside a `tools`-shaped dir. Searched in this order: `PUTARANFILE_TOOLS`, the bundled runtime, the runtime
     /// home (`Runtime.home`, where First-Run Setup installs everything), and, only when running from a build folder rather than
     /// from an installed `.app` (and no `PUTARANFILE_HOME` override), the repo's `tools/` above the binary and the cwd.
     public static func locate(_ relative: String = "smart-rembg/smart-rembg", env: [String: String] = Runtime.processEnv) -> URL? {
         var roots = env["PUTARANFILE_TOOLS"].map { [URL(fileURLWithPath: $0)] } ?? []
+        if let b = Runtime.bundled(env: env) { roots.append(b) }  // layer 1: the app package; then app data
         roots.append(Runtime.home(env: env))
         if env["PUTARANFILE_HOME"] == nil, Bundle.main.bundleURL.pathExtension != "app" {
             for start in [URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath().deletingLastPathComponent(),

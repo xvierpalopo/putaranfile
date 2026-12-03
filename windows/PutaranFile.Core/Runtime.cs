@@ -12,10 +12,42 @@ public sealed class Env
     public string? this[string key] => _o is not null && _o.TryGetValue(key, out var v) ? v : Environment.GetEnvironmentVariable(key);
 }
 
-/// <summary>Where the runtime pieces live on THIS PC: <c>%LOCALAPPDATA%\PutaranFile</c> (<c>PUTARANFILE_HOME</c> replaces it). Same shape as the macOS runtime home:
-/// <c>filee\</c>, <c>smart-rembg\</c> (scripts, <c>.venv</c>, <c>models</c>, <c>vendor</c>), <c>bin\</c> (optional ffmpeg/python links), <c>settings.json</c>, <c>recent.json</c>.</summary>
+/// <summary>Where the runtime pieces live on THIS PC. Three layers, always looked up in this order (so nothing is downloaded or kept twice):
+/// 1. <b>bundled</b>: <c>bundled\</c> next to <c>PutaranFile.exe</c> (<c>bin\ffmpeg.exe</c>, <c>filee\</c>, <c>python\</c>, <c>smart-rembg\</c> with the scripts and BiRefNet): the Standard and Full zips carry it.
+/// 2. <b>home</b>, the app data <c>%LOCALAPPDATA%\PutaranFile</c> (<c>PUTARANFILE_HOME</c> replaces it): what the user downloaded in the app (<c>video-site\</c>, MatAnyone) and what a v0.2.0 install left
+/// (<c>filee\</c>, <c>smart-rembg\.venv</c>, <c>models</c>); also <c>bin\</c>, <c>settings.json</c>, <c>recent.json</c>.
+/// 3. the system PATH (winget, scoop, chocolatey), only for what neither layer has.</summary>
 public static class Runtime
 {
+    /// <summary>The runtime next to the exe (<c>PUTARANFILE_BUNDLED</c> replaces it, for tests); null when this build carries none.</summary>
+    public static string? Bundled(Env? env = null)
+    {
+        env ??= Env.Real;
+        var b = env["PUTARANFILE_BUNDLED"] is { Length: > 0 } o ? o : Path.Combine(AppContext.BaseDirectory, "bundled");
+        return Directory.Exists(b) ? b : null;
+    }
+
+    public static string BundledPython(Env? env = null) => Bundled(env) is { } b ? Path.Combine(b, "python", Exe("python")) : "";
+    public static string BundledSite(Env? env = null) => Bundled(env) is { } b ? Path.Combine(b, "python", "Lib", "site-packages") : "";
+    /// <summary>The scripts the jobs run: the ones in the package, else the copy in app data.</summary>
+    public static string ScriptsDir(Env? env = null) => Bundled(env) is { } b && Directory.Exists(Path.Combine(b, "smart-rembg", "smart_rembg")) ? Path.Combine(b, "smart-rembg") : Rembg(env);
+    /// <summary>Where the Video module (PyTorch and MatAnyone's dependencies) goes when the package carries the photo engine only, or a CUDA build to shadow a bundled CPU one.</summary>
+    public static string VideoSite(Env? env = null) => Path.Combine(Home(env), "video-site");
+
+    /// <summary>The Python that runs smart-rembg and the extra package folders it needs on <c>PYTHONPATH</c>.</summary>
+    public sealed record EnginePython(string Python, string[] Site, bool Bundled);
+
+    /// <summary>The first interpreter, in layer order, whose packages include every <paramref name="markers"/> folder (<c>onnxruntime</c>, <c>torch</c>...): the bundled Python (plus the Video module in <c>video-site</c>),
+    /// then a v0.2.0 <c>.venv</c> in app data. Null = no engine installed that can do the job.</summary>
+    public static EnginePython? Engine(IEnumerable<string> markers, Env? env = null)
+    {
+        var m = markers.ToArray();
+        bool Has(params string[] dirs) => m.All(x => dirs.Any(d => Directory.Exists(Path.Combine(d, x))));
+        if (Bundled(env) is not null && File.Exists(BundledPython(env)) && Has(VideoSite(env), BundledSite(env)))
+            return new EnginePython(BundledPython(env), new[] { VideoSite(env) }, true);
+        return File.Exists(VenvPython(env)) && Has(SitePackages(env)) ? new EnginePython(VenvPython(env), Array.Empty<string>(), false) : null;
+    }
+
     public static string Home(Env? env = null)
     {
         env ??= Env.Real;
@@ -32,7 +64,9 @@ public static class Runtime
         var py = Directory.Exists(lib) ? Directory.GetDirectories(lib, "python3*").FirstOrDefault() : null;
         return Path.Combine(py ?? Path.Combine(lib, "python3.12"), "site-packages");
     }
-    public static string FileeCli(Env? env = null) => Path.Combine(Home(env), "filee", Exe("filee-cli"));
+    /// <summary>filee in the package, else in app data (a v0.2.0 install).</summary>
+    public static string FileeCli(Env? env = null) =>
+        Bundled(env) is { } b && File.Exists(Path.Combine(b, "filee", Exe("filee-cli"))) ? Path.Combine(b, "filee", Exe("filee-cli")) : Path.Combine(Home(env), "filee", Exe("filee-cli"));
     public static string Settings(Env? env = null) => Path.Combine(Home(env), "settings.json");
     public static string RecentFile(Env? env = null) => Path.Combine(Home(env), "recent.json");
 
@@ -40,6 +74,7 @@ public static class Runtime
 
     static IEnumerable<string> ExtraBinDirs(Env env)
     {
+        if (Bundled(env) is { } b) yield return Path.Combine(b, "bin");  // layer 1 before app data and the system
         yield return Path.Combine(Home(env), "bin");
         if (!OperatingSystem.IsWindows()) yield break;
         var local = env["LOCALAPPDATA"] ?? "";
@@ -54,7 +89,10 @@ public static class Runtime
     {
         env ??= Env.Real;
         var path = string.Join(Path.PathSeparator, ExtraBinDirs(env).Where(Directory.Exists).Concat(PathDirs(env)));
-        return new() { ["PATH"] = path, ["PYTHONUTF8"] = "1", ["PYTHONIOENCODING"] = "utf-8" };
+        // the layers' locations (smart-rembg finds models and MatAnyone with them) and a bytecode cache in app data, so the package folder is never written to
+        var e = new Dictionary<string, string> { ["PATH"] = path, ["PYTHONUTF8"] = "1", ["PYTHONIOENCODING"] = "utf-8", ["PUTARANFILE_HOME"] = Home(env), ["PYTHONPYCACHEPREFIX"] = Path.Combine(Home(env), ".pycache") };
+        if (Bundled(env) is { } b) e["PUTARANFILE_BUNDLED"] = b;
+        return e;
     }
 
     /// <summary><c>PUTARANFILE_&lt;NAME&gt;</c> (a full path) wins; then our bin, the usual install spots and PATH.</summary>
@@ -67,10 +105,11 @@ public static class Runtime
 
     public static string? Ffmpeg(Env? env = null) => Find("ffmpeg", "PUTARANFILE_FFMPEG", env);
 
-    /// <summary>Python 3.12: override, the python.org / winget install spots, then PATH. The Microsoft Store stub in WindowsApps is skipped (it opens the Store).</summary>
+    /// <summary>Python 3.12: the one in the package, then override, the python.org / winget install spots, then PATH. The Microsoft Store stub in WindowsApps is skipped (it opens the Store).</summary>
     public static string? Python(Env? env = null)
     {
         env ??= Env.Real;
+        if (File.Exists(BundledPython(env))) return BundledPython(env);
         var local = env["LOCALAPPDATA"] ?? "";
         var candidates = new List<string>();
         if (env["PUTARANFILE_PYTHON"] is { Length: > 0 } o) candidates.Add(o);

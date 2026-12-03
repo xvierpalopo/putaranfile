@@ -18,7 +18,11 @@ import Testing
         let tool = try #require(Sidecar.locate())
         var seen: [JobEvent] = []
         let box = NSLock()
-        let out = try await ProcessRunner(executable: tool.path, arguments: ["doctor"]).run { e in box.lock(); seen.append(e); box.unlock() }
+        // the profile this machine really has: full in a developer checkout, photo for a Standard package; run with the interpreter the app would pick
+        let profile: StorageProfile = Runtime.engine(markers: Setup.engineMarkers(.full)) != nil ? .full : .photo
+        let engine = Runtime.engine(markers: Setup.engineMarkers(profile))
+        let out = try await ProcessRunner(executable: tool.path, arguments: ["doctor", "--profile", profile.rawValue], environment: Runtime.environment(engine: engine))
+            .run { e in box.lock(); seen.append(e); box.unlock() }
         #expect(out.exitCode == 0 && out.malformedLines == 0)
         #expect(seen.contains(.doctor(ok: true, missing: [])))
     }
@@ -29,10 +33,7 @@ import Testing
         defer { try? FileManager.default.removeItem(at: dir) }
         let src = dir.appendingPathComponent("headphones.jpg")
         try FileManager.default.copyItem(at: tools.appendingPathComponent("tests/fixtures/headphones_src.jpg"), to: src)
-        let tool = try #require(Sidecar.locate())
-        let c = JobCenter(store: RecentStore(url: nil)) { j, plan in
-            ProcessRunner(executable: tool.path, arguments: Sidecar.arguments(for: j, plan: plan))
-        }
+        let c = JobCenter(store: RecentStore(url: nil)) { j, plan in try Sidecar.runner(for: j, plan: plan) }  // the very factory the app uses
         c.submitRemoveBG([src], settings: AppSettings())
         let end = Date().addingTimeInterval(180)
         while !c.jobs.isEmpty && Date() < end { try await Task.sleep(nanoseconds: 100_000_000) }
@@ -43,12 +44,12 @@ import Testing
         #expect(pgrep("[s]mart_rembg").isEmpty, "\(pgrep("[s]mart_rembg"))")
     }
 
-    @Test func cancellingARealVideoJobLeavesNoProcessBehind() async throws {
+    @Test(.enabled(if: Runtime.engine(markers: Setup.engineMarkers(.full)) != nil)) func cancellingARealVideoJobLeavesNoProcessBehind() async throws {
         let tool = try #require(Sidecar.locate())
         let clip = tools.appendingPathComponent("out/test_clip.mp4").path
         try #require(FileManager.default.fileExists(atPath: clip), "run the M1 pytest once to create out/test_clip.mp4")
         let stem = FileManager.default.temporaryDirectory.appendingPathComponent("pf-cancel-\(UUID().uuidString)").path
-        let runner = ProcessRunner(executable: tool.path, arguments: ["video", clip, "-o", stem, "--format", "both"])
+        let runner = ProcessRunner(executable: tool.path, arguments: ["video", clip, "-o", stem, "--format", "both"], environment: Runtime.environment(engine: Runtime.engine(markers: Setup.engineMarkers(.full))))
         let box = Box()
         let task = Task { try await runner.run { e in
             if case .progress(let stage, let pct) = e, stage == "matting", pct >= 15 { box.reached.signal() }

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// What gets installed (First-Run Quick Setup, `PutaranFile --setup --profile`). Raw value = `smart-rembg setup --profile`.
@@ -56,7 +57,16 @@ public struct Hardware: Equatable, Sendable {
 /// Disk the PutaranFile runtime uses, and the two things the user can throw away to get it back.
 public struct StorageUsage: Equatable, Sendable {
     public var filee: Int64 = 0, photoModel: Int64 = 0, engine: Int64 = 0, video: Int64 = 0
+    public var bundled: Int64 = 0  // inside the app package (not app data): shown, but deleting the app is how it goes away
     public var total: Int64 { filee + photoModel + engine + video }
+}
+
+/// A copy in app data that the app package already provides (same SHA256, or an engine the package covers): safe to delete, the bundled one is used.
+public struct Duplicate: Equatable, Sendable, Identifiable {
+    public let path: URL
+    public let title: String
+    public let bytes: Int64
+    public var id: String { path.path }
 }
 
 public enum Storage {
@@ -71,7 +81,8 @@ public enum Storage {
     }
 
     static func videoPaths(_ rembg: URL) -> [URL] {
-        var out = [rembg.appendingPathComponent("vendor/MatAnyone"), rembg.appendingPathComponent("models/matanyone")]
+        var out = [rembg.appendingPathComponent("vendor/MatAnyone"), rembg.appendingPathComponent("models/matanyone"),
+                   rembg.deletingLastPathComponent().appendingPathComponent("video-site")]  // the Video module added on top of the app package's Python
         if let site = sitePackages(rembg), let names = try? FileManager.default.contentsOfDirectory(atPath: site.path) {
             out += names.filter { n in videoPackages.contains { n.lowercased() == $0 || n.lowercased().hasPrefix($0 + "-") || n.lowercased().hasPrefix($0 + "_") || n.lowercased().hasPrefix($0 + ".") } }
                 .map { site.appendingPathComponent($0) }
@@ -86,6 +97,7 @@ public enum Storage {
         u.filee = SetupRunner.size(of: home.appendingPathComponent("filee"))
         u.photoModel = SetupRunner.size(of: rembg.appendingPathComponent("models/BiRefNet-general.onnx"))
         u.video = videoPaths(rembg).map(SetupRunner.size(of:)).reduce(0, +)
+        u.bundled = Runtime.bundled(env: env).map(SetupRunner.size(of:)) ?? 0
         let venv = SetupRunner.size(of: rembg.appendingPathComponent(".venv"))
         let torchPart = sitePackages(rembg).map { s in videoPaths(rembg).filter { $0.path.hasPrefix(s.path) }.map(SetupRunner.size(of:)).reduce(0, +) } ?? 0
         u.engine = max(venv - torchPart, 0)  // the venv minus what counts as video
@@ -106,6 +118,79 @@ public enum Storage {
         }
     }
 
+    // MARK: duplicates (an upgrade from v0.2.0 leaves a second copy of what the app package now carries)
+
+    private struct Manifest: Decodable {
+        struct Entry: Decodable { var bytes: Int64; var sha256: String }
+        var files: [String: Entry]
+        var trees: [String: String]?  // folder -> `treeDigest`
+    }
+
+    /// SHA256 of the sorted lines `relative/path|size` of every regular file under `dir` (links skipped): "the same release" without hashing 300 MB.
+    /// `scripts/make-manifest.py` writes the same digest for the bundled folder.
+    static func treeDigest(_ dir: URL) -> String {
+        let root = dir.resolvingSymlinksInPath().path + "/"
+        var lines: [String] = []
+        for case let u as URL in FileManager.default.enumerator(at: dir, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]) ?? NSEnumerator() {
+            guard let v = try? u.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]), v.isRegularFile == true, v.isSymbolicLink != true else { continue }
+            lines.append("\(u.resolvingSymlinksInPath().path.dropFirst(root.count))|\(v.fileSize ?? 0)\n")
+        }
+        return SHA256.hash(data: Data(lines.sorted { Array($0.utf8).lexicographicallyPrecedes(Array($1.utf8)) }.joined().utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func manifest(_ bundled: URL) -> Manifest? {
+        (try? Data(contentsOf: bundled.appendingPathComponent("manifest.json"))).flatMap { try? JSONDecoder().decode(Manifest.self, from: $0) }
+    }
+
+    /// SHA256 of a big file, remembered by path + size + mtime so the startup scan costs one hash per file, not one per launch.
+    static func cachedSHA256(_ url: URL, env: Runtime.Env) -> String? {
+        let cache = Runtime.home(env: env).appendingPathComponent(".hash-cache.json")
+        var known = ((try? Data(contentsOf: cache)).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) }) ?? [:]
+        let a = try? FileManager.default.attributesOfItem(atPath: url.path)
+        let key = "\(url.path)|\((a?[.size] as? NSNumber)?.int64Value ?? -1)|\((a?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)"
+        if let h = known[key] { return h }
+        guard let h = try? SetupRunner.sha256(of: url) else { return nil }
+        known = known.filter { !$0.key.hasPrefix(url.path + "|") }
+        known[key] = h
+        try? JSONEncoder().encode(known).write(to: cache)
+        return h
+    }
+
+    /// What app data holds that the app package already provides. Walks and hashes files: call it off the main thread. Empty without a bundled runtime.
+    public static func duplicates(env: Runtime.Env = Runtime.processEnv) -> [Duplicate] {
+        guard let b = Runtime.bundled(env: env), let m = manifest(b) else { return [] }
+        let fm = FileManager.default, home = Runtime.home(env: env), rembg = home.appendingPathComponent("smart-rembg")
+        var out: [Duplicate] = []
+        func same(_ rel: String) -> Bool {  // identical to the bundled file: same relative path, exact size, same SHA256
+            guard let e = m.files[rel], SetupRunner.size(of: home.appendingPathComponent(rel)) == e.bytes else { return false }
+            return cachedSHA256(home.appendingPathComponent(rel), env: env) == e.sha256
+        }
+        if same("smart-rembg/models/BiRefNet-general.onnx") {
+            let u = rembg.appendingPathComponent("models/BiRefNet-general.onnx"); out.append(Duplicate(path: u, title: "Model BiRefNet", bytes: SetupRunner.size(of: u)))
+        }
+        if same("smart-rembg/models/matanyone/model.safetensors"), m.files["smart-rembg/models/matanyone/config.json"] != nil {
+            let u = rembg.appendingPathComponent("models/matanyone"); out.append(Duplicate(path: u, title: "Model MatAnyone", bytes: SetupRunner.size(of: u)))
+        }
+        if let want = m.trees?["filee"], fm.fileExists(atPath: home.appendingPathComponent("filee").path), treeDigest(home.appendingPathComponent("filee")) == want {  // the same release, file by file
+            let u = home.appendingPathComponent("filee"); out.append(Duplicate(path: u, title: "Konverter filee", bytes: SetupRunner.size(of: u)))
+        }
+        let venv = rembg.appendingPathComponent(".venv")
+        if fm.fileExists(atPath: venv.path), let site = sitePackages(rembg) {
+            // a v0.2.0 venv is redundant once the app package's own Python has everything the venv had; one with PyTorch is NOT while the package lacks it
+            let needs = Setup.engineMarkers(fm.fileExists(atPath: site.appendingPathComponent("torch").path) ? .full : .photo)
+            let pkg = b.appendingPathComponent("python/lib/python3.12/site-packages")
+            if needs.allSatisfy({ fm.fileExists(atPath: pkg.appendingPathComponent($0).path) }), fm.isExecutableFile(atPath: b.appendingPathComponent("python/bin/python3.12").path) {
+                out.append(Duplicate(path: venv, title: "Mesin Python v0.2.0 (venv)", bytes: SetupRunner.size(of: venv)))
+            }
+        }
+        return out
+    }
+
+    /// Deletes duplicates, inside the runtime home only. Settings, Recent and the Donut's learned order are not in app data's runtime folders and are never touched.
+    public static func removeDuplicates(_ d: [Duplicate], env: Runtime.Env = Runtime.processEnv) throws {
+        try guardedRemove(d.map(\.path), home: Runtime.home(env: env))
+    }
+
     /// "Hapus modul Video": PyTorch, MatAnyone and its model. Remove BG for photos keeps working.
     public static func removeVideo(env: Runtime.Env = Runtime.processEnv) throws {
         let home = Runtime.home(env: env)
@@ -115,6 +200,6 @@ public enum Storage {
     /// "Hapus semua AI": the venv, every model and MatAnyone. The small scripts and `filee` stay, so conversions keep working.
     public static func removeAI(env: Runtime.Env = Runtime.processEnv) throws {
         let home = Runtime.home(env: env), r = home.appendingPathComponent("smart-rembg")
-        try guardedRemove([".venv", "models", "vendor", ".numba-cache"].map { r.appendingPathComponent($0) }, home: home)
+        try guardedRemove([".venv", "models", "vendor", ".numba-cache"].map { r.appendingPathComponent($0) } + [Runtime.videoSite(env: env)], home: home)
     }
 }

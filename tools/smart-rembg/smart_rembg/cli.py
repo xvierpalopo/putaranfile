@@ -136,9 +136,11 @@ def _setup(a):
             last[name] = pct
             emit("progress", stage="download", file=name, pct=pct)
 
-    for n in models.missing(models.PROFILES[a.profile]):
+    for n in models.missing(models.PROFILES[a.profile]):  # a copy in the app package or app data counts: nothing is fetched twice
+        if models.adopt_u2net(n):
+            continue
         models.download(n, progress)
-    emit("done", outputs=[str(models.MODELS)], elapsed_s=0)
+    emit("done", outputs=[str(models.write_dir())], elapsed_s=0)
 
 
 def _device_arg(p):
