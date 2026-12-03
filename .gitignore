@@ -1,0 +1,32 @@
+# build output
+.build/
+dist/
+*.dmg
+.swiftpm/
+*.xcodeproj
+.DS_Store
+
+# runtime that First-Run Setup installs (venv, models, vendored MatAnyone, filee): never committed
+tools/filee/
+tools/smart-rembg/.venv/
+tools/smart-rembg/models/
+tools/smart-rembg/vendor/
+tools/smart-rembg/out/
+tools/smart-rembg/.numba-cache/
+tools/smart-rembg/.pytest_cache/
+__pycache__/
+*.pyc
+*.partial
+*.part
+.putaranfile-*
+
+# personal test material and local screenshots (the sample photo's licence is not recorded, so it stays local too)
+gambar/
+tools/smart-rembg/tests/fixtures/
+docs/m2/
+docs/m3/
+docs/m4/
+*.tmp
+*.log
+.env
+.env.*

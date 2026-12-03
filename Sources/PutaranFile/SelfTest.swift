@@ -1,0 +1,172 @@
+import AppKit
+import DonutCore
+import SwiftUI
+
+/// `PutaranFile --selftest`: verifies what a human cannot eyeball. Prints a report, writes Donut screenshots over
+/// a light and a dark backdrop (own windows, so no Screen Recording permission), exits 0 only if every check holds.
+@MainActor
+enum SelfTest {
+    static var failures = 0
+    static func check(_ ok: Bool, _ what: String) { print("\(ok ? "PASS" : "FAIL")  \(what)"); if !ok { failures += 1 } }
+    static func wait(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
+    static func cpu() -> Double {
+        var u = rusage(); getrusage(RUSAGE_SELF, &u)
+        return Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6
+    }
+
+    static func run(_ app: AppDelegate) async {
+        setvbuf(stdout, nil, _IONBF, 0)
+        let d = app.donut
+        app.detachGlobalMonitors()
+        let out = URL(fileURLWithPath: ProcessInfo.processInfo.environment["PUTARANFILE_SELFTEST_OUT"] ?? "docs/m4")
+        try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+
+        // 1. shader
+        if let dev = MTLCreateSystemDefaultDevice() {
+            do {
+                let (_, fns) = try GlassRenderer.makePipeline(device: dev)
+                check(true, "MSL compiled at run time on \(dev.name); functions \(fns)")
+            } catch { check(false, "MSL compile error: \(error)") }
+        } else { check(false, "no Metal device") }
+        check(MemoryLayout<GlassUniforms>.stride == 48, "uniform struct is 48 bytes, same as the shader's `U` (\(MemoryLayout<GlassUniforms>.stride))")
+        check(d.hasShader, "Donut pipeline created")
+
+        // 2. render loop: runs only while animating
+        let screen = NSScreen.main!.frame
+        let centre = NSPoint(x: screen.midX, y: screen.midY)
+        let fakes = [URL(fileURLWithPath: "/tmp/a.mov"), URL(fileURLWithPath: "/tmp/b.mov")]
+        let shotsOnly = ProcessInfo.processInfo.environment["PUTARANFILE_SHOTS_ONLY"] != nil
+        check(!d.loopRunning && !d.isOnScreen, "idle before first use: no display link, no panel")
+        var c0 = d.drawCount
+        if !shotsOnly {
+        d.show(at: centre, urls: fakes)
+        check(d.loopRunning && d.isOnScreen, "show: display link on, panel on screen")
+        await wait(1.0)
+        let animFrames = d.drawCount - c0
+        check(animFrames >= 30, "appear spring drew \(animFrames) frames, then settled")
+        check(!d.loopRunning && d.metalPaused && d.isOnScreen, "shown and still: display link OFF, MTKView paused")
+        c0 = d.drawCount; let t0 = cpu()
+        await wait(2.0)
+        check(d.drawCount == c0, "2 s at rest while visible: \(d.drawCount - c0) draws")
+        check(cpu() - t0 < 0.02, "2 s at rest while visible: CPU time \(String(format: "%.1f", (cpu() - t0) * 1000)) ms")
+        d.flip()
+        check(d.loopRunning && d.state.side == .b, "flip (Tab): spring runs, side B")
+        await wait(1.0)
+        check(!d.loopRunning, "flip settled: loop OFF")
+        d.flip(); await wait(1.0)
+
+        // 3. hidden: nothing at all
+        d.hide()
+        await wait(1.0)
+        c0 = d.drawCount
+        let t1 = cpu()
+        await wait(3.0)
+        check(!d.loopRunning && !d.isOnScreen && d.metalPaused, "hidden: no display link, panel ordered out, MTKView paused")
+        check(d.drawCount == c0, "3 s hidden: \(d.drawCount - c0) draws (0 GPU submissions)")
+        check(cpu() - t1 < 0.02, "3 s hidden: CPU time \(String(format: "%.1f", (cpu() - t1) * 1000)) ms")
+        }
+
+        // 4. screenshots over a light and a dark backdrop: dense text and lines, so how clear the glass is can be judged by eye
+        print("phase 4")
+        func hover(_ i: Int, of n: Int) -> NSPoint {  // centre of slice i, view coordinates (y up)
+            let r = DonutGeometry.radii(count: n), m = (r.inner + r.outer) / 2, a = 2 * Double.pi * Double(i) / Double(n), c = DonutGeometry.size / 2
+            return NSPoint(x: c + m * sin(a), y: c + m * cos(a))
+        }
+        func f(_ names: String...) -> [URL] { names.map { URL(fileURLWithPath: "/tmp/\($0)") } }
+        let cases: [(String, [URL], Bool, Int?)] = [
+            ("A-video", fakes, false, nil), ("A-video-hover", fakes, false, 1), ("B-video", fakes, true, nil),
+            ("A-photo", f("a.jpg"), false, nil), ("A-photo-hover", f("a.jpg"), false, 1), ("B-photo", f("a.jpg"), true, nil),
+            ("A-audio", f("a.mp3"), false, nil), ("A-pdf", f("a.pdf"), false, nil), ("A-pdf-merge", f("a.pdf", "b.pdf"), false, nil),
+            ("A-docx", f("a.docx"), false, nil), ("A-markdown", f("a.md"), false, nil), ("A-sheet", f("a.xlsx"), false, nil),
+            ("A-slides", f("a.pptx"), false, nil), ("A-zip", f("a.zip"), false, nil), ("A-mixed", f("a.jpg", "b.pdf"), false, nil),
+        ]
+        for (name, dark) in [("light", false), ("dark", true)] {
+            NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)  // what the system mode would be: the frost follows it
+            let w = NSWindow(contentRect: NSRect(x: screen.midX - 300, y: screen.midY - 220, width: 600, height: 440), styleMask: .borderless, backing: .buffered, defer: false)
+            w.level = .floating; w.isReleasedWhenClosed = false
+            w.contentView = NSHostingView(rootView: Backdrop(dark: dark))
+            print("backdrop \(name)")
+            w.orderFrontRegardless()
+            await wait(0.3)
+            for (tag, urls, flip, hv) in cases {
+                d.settings = AppSettings()
+                guard d.show(at: centre, urls: urls) else { check(false, "Donut for \(tag)"); continue }
+                if flip { d.flip() }
+                if let hv { let n = SlicePlanner.slices(side: flip ? .b : .a, files: urls, settings: AppSettings()).count; _ = d.pointer(hover(hv, of: n)) }
+                await wait(1.2)
+                snap(d, to: out.appendingPathComponent("donut_\(name)_\(tag).png"))
+                d.hide(); await wait(0.8)
+            }
+            w.orderOut(nil)
+        }
+        await popoverShots(out)
+        print(failures == 0 ? "SELFTEST OK" : "SELFTEST FAILED (\(failures))")
+        exit(failures == 0 ? 0 : 1)
+    }
+
+    /// Text, rules and colour blocks: the kind of thing that sits behind the Donut in real life.
+    struct Backdrop: View {
+        let dark: Bool
+        var body: some View {
+            let fg: Color = dark ? .white : .black
+            ZStack(alignment: .topLeading) {
+                LinearGradient(colors: dark ? [Color(red: 0.02, green: 0.03, blue: 0.08), Color(red: 0.10, green: 0.12, blue: 0.24)]
+                                            : [Color(white: 0.99), Color(red: 0.96, green: 0.93, blue: 0.86)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                VStack(alignment: .leading, spacing: 7) {
+                    ForEach(0..<19, id: \.self) { i in
+                        Text("\(i + 1)  Laporan penjualan kuartal \(i % 4 + 1): sepatu, tas, dan aksesori — total \(1200 + i * 137) unit")
+                            .font(.system(size: 14, weight: i % 5 == 0 ? .bold : .regular, design: .monospaced)).foregroundStyle(fg)
+                        Rectangle().fill(fg.opacity(0.35)).frame(height: 1)
+                    }
+                }.padding(18)
+                HStack(spacing: 0) { Color.red; Color.orange; Color.yellow; Color.green; Color.blue; Color.purple }.frame(width: 600, height: 26).offset(y: 207)
+            }.frame(width: 600, height: 440)
+        }
+    }
+
+    /// The real PopoverView fed by a real JobCenter (fake sidecars: `sh` printing NDJSON), in light and dark.
+    static func popoverShots(_ out: URL) async {
+        let jobs = JobCenter(store: RecentStore(url: nil)) { job, _ in
+            let name = job.input.lastPathComponent
+            let script = name.hasPrefix("ok") ? #"echo '{"event":"done","outputs":["/tmp/ok.png"],"elapsed_s":3}'"#
+                : name.hasPrefix("bad") ? #"echo '{"event":"error","code":"E_INPUT","message":"Gambar tidak bisa dibaca."}'; exit 2"#
+                : #"echo '{"event":"progress","stage":"matting","pct":45}'; sleep 30"#
+            return ProcessRunner(executable: "/bin/sh", arguments: ["-c", script], killGrace: 1)
+        }
+        let model = AppModel(jobs: jobs)
+        jobs.submit(["ok-sepatu.jpg", "bad-scan.jpg", "ok-tas-kulit-coklat.png", "ok-jam-tangan.jpg", "ok-kacamata.jpg"].map { URL(fileURLWithPath: "/tmp/\($0)") },
+                    action: .removeBG(.photo), preset: .hevcAlpha)
+        await wait(1.5)
+        jobs.submit([URL(fileURLWithPath: "/tmp/foto-produk.jpg")], action: .removeBG(.photo), preset: .hevcAlpha)
+        jobs.submit([URL(fileURLWithPath: "/tmp/klip-iklan-musim-panas.mov")], action: .removeBG(.video), preset: .prores4444)
+        await wait(2.2)
+        check(jobs.jobs.map(\.state) == [.running, .queued] && jobs.recent.count == 5, "popover data: 1 running, 1 queued (video waits), 5 recent (\(jobs.recent.count))")
+        for (name, appearance, tab) in [("light", NSAppearance.Name.aqua, AppModel.Tab.main), ("dark", .darkAqua, .main), ("settings_light", .aqua, .settings),
+                                        ("settings_dark", .darkAqua, .settings), ("chips_light", .aqua, .main), ("chips_dark", .darkAqua, .main)] {
+            model.tab = tab
+            if name.hasPrefix("chips") { model.stage([URL(fileURLWithPath: "/tmp/laporan.pdf"), URL(fileURLWithPath: "/tmp/kontrak.pdf")]) } else { model.pending = [] }
+            let host = NSHostingView(rootView: PopoverView(model: model, jobs: jobs))
+            let size = host.fittingSize
+            let w = NSWindow(contentRect: NSRect(origin: NSPoint(x: 80, y: 120), size: size), styleMask: .borderless, backing: .buffered, defer: false)
+            w.appearance = NSAppearance(named: appearance); w.contentView = host; w.level = .floating; w.isReleasedWhenClosed = false
+            w.orderFrontRegardless()
+            await wait(0.6)
+            // only this window's own pixels (never the screen behind it: other apps' content must not end up in a file)
+            guard let img = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(w.windowNumber), [.bestResolution, .boundsIgnoreFraming]) else { check(false, "popover snapshot"); continue }
+            let url = out.appendingPathComponent("popover_\(name).png")
+            check((try? NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:])?.write(to: url)) != nil, "snapshot \(url.path) \(img.width)x\(img.height)")
+            w.orderOut(nil)
+        }
+        jobs.cancelAll()
+        await wait(1.5)
+        check(jobs.jobs.isEmpty, "cancelAll leaves no jobs")
+    }
+
+    static func snap(_ d: DonutController, to url: URL) {
+        let f = d.panelFrame, h = NSScreen.screens[0].frame.height  // CG coordinates: origin top-left of the primary screen
+        let r = CGRect(x: f.minX, y: h - f.maxY, width: f.width, height: f.height)
+        guard let img = CGWindowListCreateImage(r, .optionOnScreenOnly, kCGNullWindowID, [.bestResolution]) else { check(false, "snapshot \(url.lastPathComponent)"); return }
+        let rep = NSBitmapImageRep(cgImage: img)
+        check((try? rep.representation(using: .png, properties: [:])?.write(to: url)) != nil, "snapshot \(url.path) \(img.width)x\(img.height)")
+    }
+}

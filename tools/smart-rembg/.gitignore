@@ -1,0 +1,6 @@
+.venv/
+models/
+.numba-cache/
+out/
+__pycache__/
+*.partial

@@ -1,0 +1,358 @@
+import AppKit
+import DonutCore
+import SwiftUI
+
+@MainActor
+final class AppModel: ObservableObject {
+    enum Tab: String, CaseIterable { case main = "Utama", settings = "Pengaturan" }
+
+    let jobs: JobCenter
+    let engine = EngineSetup()
+    @Published var trusted = AXIsProcessTrusted()
+    @Published var notice: String?
+    @Published var tab = Tab.main
+    @Published var pending: [URL] = []  // dropped on the Popover, waiting for an action chip
+    @Published var settings: AppSettings {
+        didSet { settings.save() }
+    }
+
+    init(jobs: JobCenter, settings: AppSettings = .load()) {
+        self.jobs = jobs
+        self.settings = settings
+    }
+
+    /// Remove BG on photos and videos; the video format and edge mode come from Pengaturan.
+    func add(_ urls: [URL]) {
+        let skipped = jobs.submitRemoveBG(urls, settings: settings)
+        notice = skipped.isEmpty ? nil : "\(skipped.count) file dilewati: hanya foto dan video."
+    }
+
+    /// A drop on the Popover: show what can be done with it (the same Slices as the Donut) instead of guessing.
+    func stage(_ urls: [URL]) {
+        pending = urls
+        notice = SlicePlanner.slices(side: .a, files: urls, settings: settings).isEmpty ? "Belum ada aksi untuk jenis file ini." : nil
+    }
+
+    /// A Slice or a chip was chosen for `urls`: run it, and remember it so the favourite conversions move up on Side A.
+    func choose(_ s: Slice, _ urls: [URL]) {
+        var files = urls
+        let cls = SlicePlanner.primaryClass(of: urls)
+        if case .convert(let f) = s.action {  // same kind of file as the Donut offered, and not already in the target format
+            files = urls.filter { FileClass.of($0) == cls && FileClass.format(of: $0) != f }
+            if let cls { settings.usage.record(cls, f) }
+        }
+        let skipped = jobs.submit(files, action: s.action, preset: s.preset, settings: settings)
+        let n = urls.count - files.count + skipped.count
+        notice = n == 0 ? nil : "\(n) file dilewati: jenisnya tidak cocok untuk \(s.title)."
+        pending = []
+    }
+
+    func askAccessibility() {
+        _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+    }
+
+    func chooseOutputFolder() {
+        let p = NSOpenPanel(); p.canChooseFiles = false; p.canChooseDirectories = true; p.canCreateDirectories = true
+        p.prompt = "Pilih Folder"
+        if p.runModal() == .OK, let u = p.url { settings.outputFolder = u }
+    }
+}
+
+private func stageLabel(_ s: String) -> String {
+    ["mask": "Mencari objek", "matting": "Memisahkan latar", "encode": "Menyimpan", "download": "Mengunduh"][s] ?? "Memproses"
+}
+
+private func symbol(_ job: Job) -> String {
+    job.isIndeterminate ? "arrow.triangle.2.circlepath" : job.media == .video ? "film" : job.media == .photo ? "photo" : "doc"
+}
+
+private func etaText(_ s: TimeInterval) -> String { s >= 90 ? "±\(Int((s / 60).rounded())) mnt" : "±\(max(Int(s.rounded()), 1)) dtk" }
+
+private struct JobRow: View {
+    let job: Job
+    let cancel: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol(job))
+                .frame(width: 18).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(job.input.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                if job.state == .queued {
+                    Text("Menunggu giliran · \(job.title)").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    // ticks once a second, and only while the popover is on screen
+                    TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                        Text([job.title, job.media == nil || job.isIndeterminate ? job.verb : stageLabel(job.stage), job.eta(now: ctx.date).map(etaText)]
+                            .compactMap { $0 }.joined(separator: " · "))
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    if job.isIndeterminate { ProgressView().progressViewStyle(.linear) } else { ProgressView(value: job.pct, total: 100) }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button(action: cancel) { Image(systemName: "xmark.circle.fill").imageScale(.large) }
+                .buttonStyle(.plain).foregroundStyle(.secondary).help("Batalkan").accessibilityLabel("Batalkan")
+        }
+    }
+}
+
+/// Fixed height: two text lines (name, caption) + room, so a timestamp is never clipped.
+private let recentRowHeight = 40.0
+
+private struct RecentRow: View {
+    let item: RecentItem
+
+    var body: some View {
+        let files = item.outputs.map(URL.init(fileURLWithPath:)).filter { FileManager.default.fileExists(atPath: $0.path) }
+        HStack(spacing: 10) {
+            Image(systemName: item.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                .foregroundStyle(item.ok ? .green : .orange).frame(width: 18)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.name).lineLimit(1).truncationMode(.middle)
+                Text(item.ok ? [item.label, item.date.formatted(Date.RelativeFormatStyle(presentation: .named).locale(Locale(identifier: "id_ID")))]
+                                .compactMap { $0 }.joined(separator: " · ")
+                             : (item.detail ?? "Gagal"))
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if item.ok && !files.isEmpty {
+                Button { NSWorkspace.shared.activateFileViewerSelecting(files) } label: { Image(systemName: "magnifyingglass.circle") .imageScale(.large) }
+                    .buttonStyle(.plain).foregroundStyle(.secondary).help("Tampilkan di Finder").accessibilityLabel("Tampilkan di Finder")
+            }
+        }
+        .frame(height: recentRowHeight)
+        .help(item.ok ? "" : (item.detail ?? ""))
+    }
+}
+
+private struct DropZone: View {
+    @ObservedObject var model: AppModel
+    @State private var targeted = false
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Image(systemName: "square.and.arrow.down").font(.system(size: 20, weight: .light))
+            Text("Lepas file atau folder di sini, lalu pilih aksinya").font(.callout).multilineTextAlignment(.center)
+            Button("Pilih File…") {
+                let p = NSOpenPanel(); p.allowsMultipleSelection = true; p.canChooseDirectories = true
+                if p.runModal() == .OK { model.stage(p.urls) }
+            }
+            .controlSize(.small)
+        }
+        .foregroundStyle(targeted ? Color.accentColor : .secondary)
+        .frame(maxWidth: .infinity, minHeight: 104)
+        .background(RoundedRectangle(cornerRadius: 14).fill(targeted ? Color.accentColor.opacity(0.10) : Color.primary.opacity(0.04)))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(targeted ? Color.accentColor : Color.primary.opacity(0.25),
+                                                                  style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])))
+        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: targeted)
+        .onDrop(of: [.fileURL], isTargeted: $targeted) { providers in
+            let group = DispatchGroup(); var urls: [URL] = []
+            for p in providers {
+                group.enter()
+                _ = p.loadObject(ofClass: URL.self) { u, _ in if let u { DispatchQueue.main.async { urls.append(u) } }; group.leave() }
+            }
+            group.notify(queue: .main) { model.stage(urls) }
+            return true
+        }
+    }
+}
+
+/// What can be done with the files dropped on the Popover: Side A as chips, Side B under "Lainnya".
+private struct Chips: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        let a = SlicePlanner.slices(side: .a, files: model.pending, settings: model.settings)
+        let b = SlicePlanner.slices(side: .b, files: model.pending, settings: model.settings)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("\(model.pending.count) file · pilih aksi").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Spacer()
+                Button { model.pending = [] } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.plain).foregroundStyle(.secondary).help("Tutup").accessibilityLabel("Tutup")
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 86), spacing: 6)], alignment: .leading, spacing: 6) {
+                ForEach(a) { s in
+                    Button { model.choose(s, model.pending) } label: { Label(s.title, systemImage: s.symbol).lineLimit(1).frame(maxWidth: .infinity) }
+                        .help(s.detail ?? s.title)
+                }
+                if !b.isEmpty {
+                    Menu("Lainnya") { ForEach(b) { s in Button(s.title) { model.choose(s, model.pending) } } }
+                }
+            }
+            .controlSize(.small)
+        }
+    }
+}
+
+/// First-Run Setup: only on screen while something is missing or the installer is working.
+private struct SetupCard: View {
+    @ObservedObject var setup: EngineSetup
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Siapkan PutaranFile").font(.caption.weight(.semibold))
+            ForEach(setup.status.items) { i in
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: i.ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill").foregroundStyle(i.ok ? .green : .orange).frame(width: 16)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(i.title).font(.callout)
+                        Text(i.detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        if let f = i.fix {
+                            HStack(spacing: 6) {
+                                Text(f).font(.system(.caption2, design: .monospaced)).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                                Button("Salin") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(f, forType: .string) }
+                                    .controlSize(.mini).help(f)
+                            }
+                        }
+                    }
+                }
+            }
+            switch setup.phase {
+            case .running(let p, let label):
+                ProgressView(value: p) { Text("\(label) · \(Int(p * 100))%").font(.caption).foregroundStyle(.secondary) }
+                Button("Batal") { setup.cancel() }.controlSize(.small)
+            case .failed(let why):
+                Text(why).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                Button("Coba Lagi") { setup.start() }.controlSize(.small).disabled(!setup.status.canPrepare)
+            case .cancelled:
+                Text("Dibatalkan. Unduhan yang sudah masuk dilanjutkan saat Anda mencoba lagi.").font(.caption).foregroundStyle(.secondary)
+                Button("Siapkan Engine") { setup.start() }.controlSize(.small).disabled(!setup.status.canPrepare)
+            case .idle:
+                Button("Siapkan Engine") { setup.start() }.controlSize(.small).disabled(!setup.status.canPrepare)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.orange.opacity(0.10)))
+    }
+}
+
+private struct MainTab: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var jobs: JobCenter
+    @ObservedObject var setup: EngineSetup
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if !setup.status.ready || setup.isRunning { SetupCard(setup: setup) }
+            DropZone(model: model)
+            if !model.pending.isEmpty { Chips(model: model) }
+            if let n = model.notice { Text(n).font(.caption).foregroundStyle(.orange) }
+
+            if !jobs.jobs.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    let running = jobs.jobs.filter { $0.state == .running }.count
+                    Text(running > 0 ? "Berjalan · \(running) aktif, \(jobs.jobs.count - running) antre" : "Antrean")
+                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    ForEach(jobs.jobs) { j in JobRow(job: j) { jobs.cancel(j.id) } }
+                }
+            }
+
+            if !jobs.recent.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Terakhir").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    // explicit height (ScrollView has none of its own): 4 whole rows, more scroll
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 4) { ForEach(jobs.recent) { RecentRow(item: $0) } }
+                    }
+                    .frame(height: CGFloat(min(jobs.recent.count, 4)) * (recentRowHeight + 4))
+                }
+            }
+        }
+    }
+}
+
+private struct SettingsTab: View {
+    @ObservedObject var model: AppModel
+
+    private func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            content()
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            section("Ketajaman Potongan (Remove BG)") {
+                Picker("", selection: $model.settings.edge) {
+                    ForEach(EdgeMode.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented).labelsHidden()
+                Text(model.settings.edge.hint).font(.caption).foregroundStyle(.secondary)
+            }
+            section("Format Video Remove BG") {
+                Picker("", selection: $model.settings.video) {
+                    ForEach(VideoPreset.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.radioGroup).labelsHidden()
+                Text(model.settings.video.hint).font(.caption).foregroundStyle(.secondary)
+            }
+            section("Tingkat Kompresi (Kompres)") {
+                Picker("", selection: $model.settings.compress) {
+                    ForEach(CompressLevel.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented).labelsHidden()
+                Text(model.settings.compress.hint).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text("Foto, video, dan audio mengikuti tingkat ini. PDF punya satu mode saja. PNG: Ringan tanpa kehilangan piksel, lainnya mengurangi jumlah warna.")
+                    .font(.caption2).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
+            }
+            section("Lokasi Output") {
+                Picker("", selection: Binding(get: { model.settings.outputFolder != nil },
+                                              set: { custom in
+                                                  if !custom { model.settings.outputFolder = nil } else if model.settings.outputFolder == nil { model.chooseOutputFolder() }
+                                              })) {
+                    Text("Folder yang sama").tag(false)
+                    Text("Folder khusus").tag(true)
+                }
+                .pickerStyle(.segmented).labelsHidden()
+                if let f = model.settings.outputFolder {
+                    HStack {
+                        Text(f.path).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 4)
+                        Button("Ganti…", action: model.chooseOutputFolder).controlSize(.small)
+                    }
+                } else {
+                    Text("Hasil disimpan di samping file sumber.").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Text("Seret tetap satu langkah: pengaturan ini hanya menentukan nilai bawaan di baliknya.")
+                .font(.caption2).foregroundStyle(.tertiary)
+        }
+    }
+}
+
+struct PopoverView: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var jobs: JobCenter
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Picker("", selection: $model.tab) {
+                ForEach(AppModel.Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented).labelsHidden()
+
+            if model.tab == .main { MainTab(model: model, jobs: jobs, setup: model.engine) } else { SettingsTab(model: model) }
+
+            Divider()
+            HStack(alignment: .center) {
+                if model.trusted {
+                    Text("Tahan ⌥ sambil menyeret file untuk membuka Donut.").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Izin Accessibility membuat Tab dan Esc bekerja juga saat kursor di luar Donut.").font(.caption).foregroundStyle(.secondary)
+                        Button("Buka Pengaturan Sistem", action: model.askAccessibility).controlSize(.small)
+                    }
+                }
+                Spacer(minLength: 8)
+                Button("Keluar") { NSApp.terminate(nil) }.controlSize(.small).keyboardShortcut("q")
+            }
+        }
+        .padding(16)
+        .frame(width: 340)
+    }
+}

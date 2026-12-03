@@ -1,0 +1,8 @@
+#!/bin/bash
+# Entry point. `exec` keeps the Python process as this PID, so signals sent to it land directly on Python.
+D="$(cd "$(dirname "$0")" && pwd)"
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"   # GUI-launched apps do not have the Homebrew PATH
+export PYTORCH_ENABLE_MPS_FALLBACK=1
+export NUMBA_CACHE_DIR="$D/.numba-cache"
+# -P: never put the caller's cwd on sys.path (untrusted-directory safety)
+exec env PYTHONPATH="$D" "$D/.venv/bin/python" -P -m smart_rembg "$@"
