@@ -37,7 +37,8 @@ jobs:
 
       - name: Python layer tests (model lookup, SHA256 reuse)
         run: |
-          python3 -m venv "$RUNNER_TEMP/pt" && "$RUNNER_TEMP/pt/bin/pip" install --quiet pytest
+          # smart_rembg's CLI imports numpy and OpenCV at start-up (edge mode), so the test environment needs them
+          python3 -m venv "$RUNNER_TEMP/pt" && "$RUNNER_TEMP/pt/bin/pip" install --quiet pytest numpy opencv-python-headless
           cd tools/smart-rembg && "$RUNNER_TEMP/pt/bin/python" -m pytest -q tests/test_layers.py
 
   package-macos:
