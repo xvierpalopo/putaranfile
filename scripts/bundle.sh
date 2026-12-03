@@ -27,8 +27,7 @@ if [ -n "${PUTARANFILE_BUNDLED_DIR:-}" ]; then
   [ -f "$PUTARANFILE_BUNDLED_DIR/manifest.json" ] || { echo "not a bundled runtime: $PUTARANFILE_BUNDLED_DIR" >&2; exit 1; }
   # the scripts are already inside it (smart-rembg/); ditto keeps symlinks and modes, and leaves quarantine/extended attributes behind
   ditto --norsrc --noextattr --noqtn "$PUTARANFILE_BUNDLED_DIR" "$APP/Contents/Resources/bundled"
-  # Filee.app is a nested bundle: sign it on its own so the seal of the outer app accepts it
-  codesign --force --deep --sign - "$APP/Contents/Resources/bundled/filee/Filee.app"
+  # Filee.app arrives ad-hoc signed by its authors and stays byte-identical (the manifest and the duplicate check rely on that); the outer seal accepts it as is
 else
   mkdir -p "$APP/Contents/Resources/smart-rembg"
   # sidecar scripts only (no .venv, models, vendor, out, caches)
