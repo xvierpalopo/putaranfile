@@ -41,22 +41,168 @@ jobs:
           PUTARANFILE_BUILD: ${{ github.run_number }}
         run: scripts/make-dmg.sh
 
-      - name: Checksums
-        working-directory: dist
-        run: shasum -a 256 PutaranFile-macOS-arm64.dmg | tee SHA256SUMS.txt
-
       - uses: actions/upload-artifact@v4
         with:
           name: PutaranFile-macOS-arm64
-          path: |
-            dist/PutaranFile-macOS-arm64.dmg
-            dist/SHA256SUMS.txt
+          path: dist/PutaranFile-macOS-arm64.dmg
 
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Version
+        id: v
+        run: |
+          if ($env:GITHUB_REF -like 'refs/tags/v*') { $v = $env:GITHUB_REF_NAME.Substring(1) } else { $v = '0.0.0-dev' }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          dotnet --info | Select-String 'Version:' | Select-Object -First 1
+
+      # catalog, compression, onboarding/settings, NDJSON parser, Setup (SHA256, resume, zip-slip), storage manager, Explorer menu keys,
+      # and the Win32 Job Object tests (Terminate / close-handle / app job: no zombie python, ffmpeg or filee)
+      - name: Build and test
+        run: |
+          dotnet test windows/PutaranFile.Windows.sln -c Release --logger "trx;LogFileName=results.trx" --results-directory test-results
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Selftest (renders the Donut and every popover screen offscreen)
+        run: |
+          dotnet run --project windows/PutaranFile.App -c Release -- --selftest selftest-dotnet-run
+          if ($LASTEXITCODE -ne 0) { Get-Content selftest-dotnet-run/selftest.log; exit 1 }
+
+      # single file, compressed, no IL trimming (it breaks WPF), no AI models inside
+      - name: Publish win-x64 (single file)
+        run: |
+          dotnet publish windows/PutaranFile.App -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:PublishTrimmed=false -p:DebugType=none -p:Version=${{ steps.v.outputs.version }} -o publish
+          Get-ChildItem publish | Format-Table Name, Length
+
+      - name: Assemble PutaranFile-Windows-x64-Portable.zip
+        run: |
+          $s = 'stage'
+          New-Item -ItemType Directory -Force "$s/smart-rembg", "$s/scripts" | Out-Null
+          Copy-Item publish/PutaranFile.exe $s
+          Copy-Item tools/smart-rembg/smart_rembg "$s/smart-rembg/smart_rembg" -Recurse
+          Get-ChildItem "$s/smart-rembg" -Recurse -Directory -Filter __pycache__ | Remove-Item -Recurse -Force
+          Copy-Item tools/smart-rembg/requirements.photo.lock.txt, tools/smart-rembg/requirements.video.lock.txt "$s/smart-rembg"
+          Copy-Item windows/scripts/install-context-menu.ps1 "$s/scripts"
+          Copy-Item windows/scripts/README-WINDOWS.txt, LICENSE, THIRD-PARTY-NOTICES.md $s
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Compress-Archive -Path "$s/*" -DestinationPath dist/PutaranFile-Windows-x64-Portable.zip -CompressionLevel Optimal
+          Get-Item dist/PutaranFile-Windows-x64-Portable.zip | Format-Table Name, Length
+          Expand-Archive dist/PutaranFile-Windows-x64-Portable.zip -DestinationPath unzipped
+          Get-ChildItem unzipped -Recurse -File | ForEach-Object { $_.FullName.Substring((Resolve-Path unzipped).Path.Length + 1) }
+
+      # the zip's own exe, not the dev build: proves the single-file bundle starts and WPF's native libraries extract
+      - name: Smoke test the published exe
+        run: |
+          $p = Start-Process unzipped/PutaranFile.exe -ArgumentList '--selftest', 'selftest-published' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content selftest-published/selftest.log; exit 1 }
+          Get-Content selftest-published/selftest.log | Select-Object -Last 8
+          # the Explorer right-click menu, written by the real exe into the runner's HKCU, then removed again
+          Start-Process unzipped/PutaranFile.exe -ArgumentList '--install-menu' -Wait
+          $k = 'HKCU:\Software\Classes\SystemFileAssociations\image\shell\PutaranFileRemoveBG\command'
+          $cmd = (Get-ItemProperty -LiteralPath $k).'(default)'
+          Write-Host "menu command: $cmd"
+          if ($cmd -notmatch '--removebg "%1"$') { throw 'menu command is wrong' }
+          pwsh -File windows/scripts/install-context-menu.ps1 -Exe (Resolve-Path unzipped/PutaranFile.exe).Path
+          Start-Process unzipped/PutaranFile.exe -ArgumentList '--uninstall-menu' -Wait
+          if (Test-Path -LiteralPath 'HKCU:\Software\Classes\SystemFileAssociations\image\shell\PutaranFileRemoveBG') { throw 'menu was not removed' }
+
+      - name: Checksum
+        working-directory: dist
+        run: |
+          (Get-FileHash PutaranFile-Windows-x64-Portable.zip -Algorithm SHA256).Hash.ToLower() + '  PutaranFile-Windows-x64-Portable.zip' | Tee-Object SHA256SUMS-windows.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PutaranFile-Windows-x64-Portable
+          path: dist/PutaranFile-Windows-x64-Portable.zip
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-selftest-screens
+          path: |
+            selftest-dotnet-run
+            selftest-published
+            test-results
+
+  # Real downloads on a real Windows machine: filee zip (SHA256), pip, BiRefNet, then a photo job and a tiny video job through the real Python sidecar.
+  # Also measures the disk each profile really takes. Needs the network; kept out of the release's critical path.
+  windows-e2e:
+    needs: build-windows
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: ffmpeg
+        run: |
+          choco install ffmpeg -y --no-progress
+          ffmpeg -hide_banner -encoders | Select-String 'libvpx-vp9|libx264|prores_ks|h264_nvenc|h264_amf|h264_qsv'
+      - name: Hardware seen by the CI machine
+        run: |
+          $env:PYTHONPATH = "$PWD/tools/smart-rembg"
+          python -P -m smart_rembg --detect-hardware
+          python -P -m smart_rembg --detect-hardware --device cpu
+      - name: Setup profiles, photo job, video job, cancel
+        env:
+          PUTARANFILE_E2E: "1"
+          PUTARANFILE_E2E_REPORT: ${{ github.workspace }}/e2e-report.txt
+        run: |
+          dotnet test windows/PutaranFile.Windows.sln -c Release --filter "FullyQualifiedName~WindowsE2E" --logger "console;verbosity=detailed"
+          $code = $LASTEXITCODE
+          if (Test-Path e2e-report.txt) { "### Windows e2e`n``````n$(Get-Content e2e-report.txt -Raw)``````" >> $env:GITHUB_STEP_SUMMARY }
+          exit $code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-e2e-report
+          path: e2e-report.txt
+
+  release:
+    needs: [build-macos, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: PutaranFile-*
+          merge-multiple: true
+      - name: Combined checksums
+        working-directory: artifacts
+        run: |
+          ls -l
+          sha256sum PutaranFile-macOS-arm64.dmg PutaranFile-Windows-x64-Portable.zip | tee SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: |
+            artifacts/PutaranFile-macOS-arm64.dmg
+            artifacts/PutaranFile-Windows-x64-Portable.zip
+            artifacts/SHA256SUMS.txt
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/PutaranFile-macOS-arm64.dmg
-            dist/SHA256SUMS.txt
+            artifacts/PutaranFile-macOS-arm64.dmg
+            artifacts/PutaranFile-Windows-x64-Portable.zip
+            artifacts/SHA256SUMS.txt
           generate_release_notes: true

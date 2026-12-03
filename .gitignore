@@ -1,6 +1,12 @@
 # build output
 .build/
 dist/
+windows/**/bin/
+windows/**/obj/
+windows/publish/
+windows/stage/
+test-results/
+selftest-*/
 *.dmg
 .swiftpm/
 *.xcodeproj

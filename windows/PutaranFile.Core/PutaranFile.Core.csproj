@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>PutaranFile.Core</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup><InternalsVisibleTo Include="PutaranFile.Core.Tests" /></ItemGroup>
+</Project>
