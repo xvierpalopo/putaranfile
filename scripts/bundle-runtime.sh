@@ -90,7 +90,8 @@ find "$OUT/python" "$OUT/smart-rembg" -type d -name __pycache__ -prune -exec rm 
 find "$OUT/python" "$OUT/smart-rembg" -name '*.pyc' -delete
 find "$SITE" -type d \( -name tests -o -name docs \) -prune -exec rm -rf {} +
 find "$SITE" \( -name '*.h' -o -name '*.hpp' -o -name '*.cuh' \) -delete
-rm -rf "$SITE/torch/include" "$SITE/torch/share" "$SITE/torch/bin" "$SITE/numpy/_core/include" "$SITE/pip/_vendor/distlib/"*.exe
+# (torch/bin stays: `import torch` needs torch_shm_manager from it)
+rm -rf "$SITE/torch/include" "$SITE/torch/share" "$SITE/numpy/_core/include" "$SITE/pip/_vendor/distlib/"*.exe
 cd "$OUT/python"
 rm -rf include share lib/pkgconfig lib/tcl* lib/tk* lib/itcl* lib/thread* lib/libtcl* lib/libtk* \
   lib/python3.12/test lib/python3.12/idlelib lib/python3.12/tkinter lib/python3.12/turtledemo lib/python3.12/ensurepip \
