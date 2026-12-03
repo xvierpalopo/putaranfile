@@ -35,3 +35,10 @@ Satu istilah = satu arti. Nama kode, file, dan chat wajib memakai istilah ini.
 | **Runtime Home** | `~/Library/Application Support/PutaranFile/` (`PUTARANFILE_HOME` menggantinya): tempat Setup memasang filee, venv, model, dan skrip. Bentuknya sama dengan `tools/` di repo. Tipe: `Runtime.home`. |
 | **First-Run Setup** | Kartu "Siapkan PutaranFile" di Popover (dan `PutaranFile --setup`): cek lima komponen, tombol **Siapkan Engine**, progress, Batal. Tipe: `Setup`, `SetupRunner`, `EngineSetup`. |
 | **Siapkan Engine** | Aksi yang mengunduh filee (SHA256), mesin AI (venv), dan model ke Runtime Home. Tidak memasang ffmpeg/Python (itu milik pengguna). |
+| **Quick Setup** | Satu layar First-Run (macOS `QuickSetupView`, Windows `PopoverView.QuickSetup`): kartu perangkat/GPU, pilihan paket engine, empat pengaturan utama, tombol **Simpan & Siapkan Engine** / **Simpan & Lewati Dulu**. Tampil sekali (flag `hasCompletedOnboarding`), bisa dibuka ulang dari Pengaturan. |
+| **Profile (paket engine)** | `core` (hanya filee + ffmpeg), `photo` (+ venv minimal, ONNX Runtime, BiRefNet; tanpa PyTorch), `full` (+ PyTorch, MatAnyone). Tipe: `StorageProfile` (Swift) / `StorageProfile` (C#). Nilai kawat = `smart-rembg setup --profile`. |
+| **Device mode** | `auto` (akselerator terbaik yang ditemukan) atau `cpu` (tidak pernah memakai GPU). `smart-rembg --device`. Tipe: `DeviceMode`. |
+| **Vendor** | `apple`, `nvidia`, `amd`, `intel`, `cpu`: hasil deteksi perangkat (`smart-rembg --detect-hardware`). GPU diskret mengalahkan terintegrasi. |
+| **WebM Alpha** | Preset video `webm-alpha` (VP9 `yuva420p`, audio Opus, area `alpha == 0` hitam bersih): pengganti ringan HEVC Alpha di Windows. |
+| **Job Object** | Win32 Job Object dengan `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`: Cancel/Exit/crash mematikan seluruh pohon proses anak (python, ffmpeg, filee). Tipe C#: `JobObject`, dipakai `ProcessRunner`. |
+| **Kelola Penyimpanan** | Bagian Pengaturan: total ruang yang dipakai runtime (filee, model Foto, mesin Python, modul Video) dan tombol hapus Modul Video / Semua AI. Tipe: `Storage`. |

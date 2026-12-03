@@ -1,6 +1,6 @@
 # PLAN — PutaranFile (macOS 14+, Apple Silicon)
 
-Status: **M1–M5 selesai** (M5: app portabel, First-Run Setup, `.dmg`, rilis GitHub; lihat §9 dan `docs/HANDOFF.md`). Sebelumnya: **M1, M2, M3, dan M4 selesai** (M4: Donut kontekstual, Kompres, Merge/ZIP/Extract, Quick Action diperkeras; lihat `docs/HANDOFF.md`) (bukti di `docs/HANDOFF.md`; Task 0 hotfix RGB/alpha video dan Tahap A/B/C juga selesai). Menunggu review akhir. Kontrak §3.1 kini terverifikasi terhadap `filee` 2.5.0 asli; §3.2 mencakup `--edge-mode` dan `mp4-greenscreen`.
+Status: **M1–M5 selesai; M6 (Windows + profil modular + Quick Setup) lihat §10** (M5: app portabel, First-Run Setup, `.dmg`, rilis GitHub; lihat §9 dan `docs/HANDOFF.md`). Sebelumnya: **M1, M2, M3, dan M4 selesai** (M4: Donut kontekstual, Kompres, Merge/ZIP/Extract, Quick Action diperkeras; lihat `docs/HANDOFF.md`) (bukti di `docs/HANDOFF.md`; Task 0 hotfix RGB/alpha video dan Tahap A/B/C juga selesai). Menunggu review akhir. Kontrak §3.1 kini terverifikasi terhadap `filee` 2.5.0 asli; §3.2 mencakup `--edge-mode` dan `mp4-greenscreen`.
 
 ## 0. Hasil cek environment (2026-12-03, mesin ini)
 
@@ -149,3 +149,15 @@ Urutan pencarian (`Sidecar.locate`): `PUTARANFILE_TOOLS` → `Runtime.home` → 
 
 **Distribusi:** `scripts/bundle.sh` (hanya skrip Python, LICENSE, THIRD-PARTY-NOTICES di `Resources`; tanpa `PutaranFileTools`), `scripts/make-dmg.sh` (`hdiutil`, `.app` + `/Applications` + `Install Quick Action.command`), `.github/workflows/release.yml` (tag `v*.*.*` / manual, `macos-15`: `macos-14` tidak lagi didukung GitHub). Info.plist tetap tanpa `NSServices` (M4).
 
+
+## 10. M6: Quick Setup, profil modular, multi-GPU, port Windows (kontrak)
+
+**Keputusan (final dari pemilik):** UI Windows = C# .NET 8 + WPF (tanpa Electron/WebView2); video Windows = `webm-alpha`, `prores4444`, `mp4-greenscreen` (encoder H.264 otomatis nvenc → amf → qsv → x264); GPU: Apple (mps; ONNX CPU untuk foto), NVIDIA (CUDA), AMD/Intel (`onnxruntime-directml` + PyTorch **CPU**), CPU saja; rilis tanpa tanda tangan, `SHA256SUMS.txt`.
+
+**smart-rembg:** `--detect-hardware` (JSON, stdlib saja, jalan sebelum venv ada), `--device auto|gpu|cpu`, `setup|doctor --profile core|photo|full`, `--format webm-alpha`, sinyal batal per OS (`SIGBREAK` di Windows). Lock file dipecah: `requirements.photo.lock.txt` (tanpa onnxruntime dan torch) + `requirements.video.lock.txt` (tanpa torch). Aplikasi memasang **tepat satu** paket onnxruntime (`onnxruntime` / `-directml` / `-gpu`) dan PyTorch hanya untuk `full` (wheel CPU kecuali ada NVIDIA). pip selalu `--no-cache-dir`; `.downloads`/`.part` dihapus setelah ekstrak.
+
+**Quick Setup:** `hasCompletedOnboarding` (UserDefaults / `settings.json`); kartu perangkat + override, tiga profil dengan estimasi ukuran, tingkat kompresi, format video, ketajaman, lokasi output; dua tombol. Pengaturan memuat Kelola Penyimpanan. Penghapusan hanya di dalam Runtime Home dan tidak pernah lewat symlink (checkout pengembang).
+
+**Windows (`windows/`):** `PutaranFile.Core` (net8.0, tanpa UI: katalog, Compress, Jobs/JobCenter, ProcessRunner + `JobObject`, Setup, Storage, Hardware, ExplorerMenu), `PutaranFile.Core.Tests` (xunit), `PutaranFile.App` (WPF dibangun dari kode, tanpa XAML). Runtime di `%LOCALAPPDATA%\PutaranFile`. Menu klik kanan = kunci HKCU `SystemFileAssociations\{image,video}\shell\PutaranFileRemoveBG`.
+
+**CI:** `build-macos` (macos-15), `build-windows` (windows-latest: tes, selftest yang merender layar ke PNG, publish single-file bertekanan tanpa trimming, zip, uji asap exe terpublikasi + registri), `windows-e2e` (unduhan nyata filee/pip/model, foto, video webm-alpha, batal), `release` (checksum gabungan + GitHub Release bila tag).
