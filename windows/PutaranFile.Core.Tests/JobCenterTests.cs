@@ -110,7 +110,8 @@ public class JobCenterTests
         }));
         c.Submit(new[] { t.File("a.jpg") }, JobAction.RemoveBg(Media.Photo), VideoPreset.WebmAlpha, S);
         c.Submit(new[] { t.File("v.mov") }, JobAction.RemoveBg(Media.Video), VideoPreset.WebmAlpha, S);
-        await Task.Delay(150);
+        for (var i = 0; i < 200; i++) { lock (started) if (started.Count > 0) break; await Task.Delay(25); }  // a cold thread pool can be slow
+        await Task.Delay(200);  // long enough for a wrongly started video to show up
         lock (started) Assert.Equal(new[] { "a.jpg" }, started);
         release.SetResult();
         await c.WhenIdle();
