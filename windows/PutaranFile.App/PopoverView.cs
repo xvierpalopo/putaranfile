@@ -61,6 +61,13 @@ sealed class PopoverView : Border
     void MainTab()
     {
         if (!_m.Status.Ready || _m.SetupRunning || _m.SetupPhase is AppModel.Phase.Failed or AppModel.Phase.Cancelled) _body.Children.Add(SetupCard());
+        if (_m.Duplicates.Count > 0)  // after an upgrade: offered once, never done behind the user's back
+        {
+            var dupBytes = _m.Duplicates.Sum(d => d.Bytes);
+            var note = Ui.Stack(Ui.Text($"Ada salinan ganda dari versi lama (±{Bytes.Format(dupBytes)})", 12.5), Ui.Text("App sudah membawa file yang sama; yang di folder data tidak terpakai lagi.", 11, Theme.Dim, wrap: true).Pad(0, 2, 0, 6),
+                Ui.Button("Bersihkan", () => Confirm("salinan ganda", dupBytes, _m.CleanDuplicates)));
+            _body.Children.Add(new Border { Child = note, Background = new SolidColorBrush(Color.FromArgb(26, 232, 137, 12)), CornerRadius = new CornerRadius(12), Padding = new Thickness(10), Margin = new Thickness(0, 0, 0, 12) });
+        }
         _body.Children.Add(DropZone());
         if (_m.Pending.Count > 0) _body.Children.Add(Chips());
         if (_m.Notice is { } n) _body.Children.Add(Ui.Text(n, 11.5, Theme.Warn, wrap: true).Pad(0, 0, 0, 10));
@@ -294,9 +301,17 @@ sealed class PopoverView : Border
         var s = new StackPanel();
         if (_m.Usage is { } u)
         {
-            s.Children.Add(Ui.Text($"PutaranFile memakai {Bytes.Format(u.Total)}", 12.5).Pad(0, 0, 0, 4));
+            s.Children.Add(Ui.Text($"PutaranFile memakai {Bytes.Format(u.Total)}" + (u.Bundled > 0 ? $" di folder data, dan {Bytes.Format(u.Bundled)} di dalam app" : ""), 12.5, wrap: true).Pad(0, 0, 0, 4));
             foreach (var (name, bytes) in new[] { ("Konverter filee", u.Filee), ("Model Foto (BiRefNet)", u.PhotoModel), ("Mesin Python (Foto)", u.Engine), ("Modul Video (PyTorch, MatAnyone)", u.Video) })
                 s.Children.Add(new DockPanel { Children = { Ui.Text(Bytes.Format(bytes), 11, Theme.Dim).Dock(Dock.Right), Ui.Text(name, 11) } });
+            if (_m.Duplicates.Count > 0)
+            {
+                var dupBytes = _m.Duplicates.Sum(d => d.Bytes);
+                s.Children.Add(Ui.Text($"Salinan ganda: {string.Join(", ", _m.Duplicates.Select(d => d.Title))} · ±{Bytes.Format(dupBytes)}", 11, Theme.Warn, wrap: true).Pad(0, 8, 0, 0));
+                s.Children.Add(Ui.Text("Versi lama meninggalkan salinan yang kini sudah ada di dalam app. App memakai yang di dalam app.", 10.5, Theme.Dim, wrap: true).Pad(0, 2, 0, 4));
+                s.Children.Add(Ui.Button("Bersihkan Salinan Ganda", () => Confirm("salinan ganda", dupBytes, _m.CleanDuplicates)));
+            }
+            if (_m.CanUpgradeCuda) s.Children.Add(CudaUpgrade().Pad(0, 8, 0, 0));
             var buttons = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
             buttons.Children.Add(Ui.Button("Hapus Modul Video", () => Confirm("modul Video", u.Video, _m.RemoveVideo), enabled: u.Video > 0));
             buttons.Children.Add(Ui.Button("Hapus Semua AI", () => Confirm("semua mesin dan model AI", u.PhotoModel + u.Engine + u.Video, _m.RemoveAi), enabled: u.PhotoModel + u.Engine + u.Video > 0));
@@ -338,7 +353,7 @@ sealed class PopoverView : Border
         {
             var pp = p; var on = s.Profile == pp;
             var row = new StackPanel { Orientation = Orientation.Horizontal };
-            var text = Ui.Stack(Ui.Text($"{pp.Title()} · ±{Bytes.Format(EstimateFor(pp))}", 12.5, Theme.Text, on ? FontWeights.SemiBold : null), Ui.Text(pp.Detail(), 11, Theme.Dim, wrap: true));
+            var text = Ui.Stack(Ui.Text($"{pp.Title()} · {ProfileState(pp)}", 12.5, Theme.Text, on ? FontWeights.SemiBold : null), Ui.Text(pp.Detail(), 11, Theme.Dim, wrap: true));
             text.MaxWidth = 280;
             row.Children.Add(Ui.Text(on ? "◉" : "○", 14, on ? Theme.Accent : Theme.Dim).Pad(0, 0, 8, 0)); row.Children.Add(text);
             var b = new Button { Content = row, Background = Brushes.Transparent, BorderThickness = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(0, 4, 0, 4), Cursor = System.Windows.Input.Cursors.Hand };
@@ -360,10 +375,29 @@ sealed class PopoverView : Border
         main.Children.Add(OutputFolder());
         root.Children.Add(Card("Pengaturan utama", main));
 
-        root.Children.Add(Ui.Button("Simpan & Siapkan Engine", () => _m.FinishQuickSetup(true), primary: true).Stretch());
-        root.Children.Add(Ui.Button("Simpan & Lewati Dulu", () => _m.FinishQuickSetup(false)).Stretch().Pad(0, 6, 0, 0));
+        if (_m.CanUpgradeCuda) root.Children.Add(Card("Akselerasi video", CudaUpgrade()));
+        if (_m.Status.Ready)  // everything the chosen profile needs is already here: review the defaults and go
+            root.Children.Add(Ui.Button("Mulai Pakai", () => _m.FinishQuickSetup(false), primary: true).Stretch());
+        else
+        {
+            root.Children.Add(Ui.Button("Simpan & Siapkan Engine", () => _m.FinishQuickSetup(true), primary: true).Stretch());
+            root.Children.Add(Ui.Button("Simpan & Lewati Dulu", () => _m.FinishQuickSetup(false)).Stretch().Pad(0, 6, 0, 0));
+        }
         return root;
     }
+
+    /// <summary>"Siap Pakai (Bundled)" when the app package covers the profile (nothing to download), "Terpasang" for an earlier install, else what it would download.</summary>
+    static string ProfileState(StorageProfile p)
+    {
+        var st = Setup.Status(p);
+        if (st.Ready) return st.Items.All(i => i.Bundled) ? "Siap Pakai (Bundled)" : "Terpasang";
+        return $"unduh ±{Bytes.Format(Setup.DownloadBytes(p))}";
+    }
+
+    /// <summary>Optional: the Full package ships PyTorch for the CPU; an NVIDIA GPU runs the video model much faster on CUDA (a ±2,7 GB download into app data).</summary>
+    StackPanel CudaUpgrade() => Ui.Stack(
+        Ui.Text("PC ini punya GPU NVIDIA. Video berjalan di CPU sampai PyTorch CUDA dipasang (unduhan besar, sekali saja).", 11, Theme.Dim, wrap: true).Pad(0, 0, 0, 6),
+        Ui.Button("Upgrade Video ke Akselerasi CUDA", () => { _m.UpgradeVideoToCuda(); }, enabled: !_m.SetupRunning));
 
     /// <summary>Disk each profile takes on this PC. Core/Photo/Full(CPU) are MEASURED by windows-e2e (run 47192210404: 370 / 1888 / 3424 MB, nothing left in .downloads);
     /// the NVIDIA figure (CUDA PyTorch wheel) is an estimate, CI has no GPU. Re-measure when requirements.*.lock.txt change.</summary>

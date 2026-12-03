@@ -12,6 +12,9 @@ final class AppModel: ObservableObject {
     @Published var showQuickSetup: Bool  // First-Run Quick Setup: on first launch, and whenever Pengaturan reopens it
     @Published var usage: StorageUsage?  // nil while the folders are being measured
     @Published var storageNote: String?
+    @Published var duplicates: [Duplicate] = []  // copies in app data that the app package already carries (found after an upgrade from v0.2.0)
+    @Published var quickActionNote: String?
+    @Published var quickActionInstalled = QuickAction.isInstalled()
     @Published var trusted = AXIsProcessTrusted()
     @Published var notice: String?
     @Published var tab = Tab.main
@@ -25,6 +28,25 @@ final class AppModel: ObservableObject {
         self.settings = settings
         engine = EngineSetup(profile: settings.profile)
         showQuickSetup = !settings.hasCompletedOnboarding
+        scanDuplicates()  // once at startup; the hashes are cached, so a later launch costs nothing
+    }
+
+    func scanDuplicates() { Task { duplicates = await Task.detached(priority: .utility) { Storage.duplicates() }.value } }
+
+    /// Offered, never automatic: the user's click plus the confirmation of `remove`.
+    func cleanDuplicates() {
+        let d = duplicates
+        remove("salinan ganda (\(d.map(\.title).joined(separator: ", ")))", d.map(\.bytes).reduce(0, +)) { try Storage.removeDuplicates(d) }
+    }
+
+    /// Writes the Finder workflow, then opens the System Settings pane where the user ticks it (macOS keeps that switch per user).
+    func installQuickAction() {
+        do {
+            try QuickAction.install()
+            quickActionInstalled = true
+            quickActionNote = "Terpasang. Di System Settings › Extensions › Finder, centang “\(QuickAction.name)”."
+            if let u = URL(string: QuickAction.settingsURL) { NSWorkspace.shared.open(u) }
+        } catch { quickActionNote = "Gagal memasang: \(error)" }
     }
 
     /// "Simpan & Siapkan Engine" (install = true) or "Simpan & Lewati Dulu": the choices are already in `settings` (saved on every change).
@@ -51,6 +73,7 @@ final class AppModel: ObservableObject {
         do { try action(); storageNote = "\(what) dihapus." } catch { storageNote = "\(error)" }
         engine.refresh(profile: settings.profile)
         refreshUsage()
+        scanDuplicates()
     }
 
     /// Remove BG on photos and videos; the video format and edge mode come from Pengaturan.
@@ -283,6 +306,13 @@ private func card<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> 
 private struct QuickSetupView: View {
     @ObservedObject var model: AppModel
 
+    /// "Siap Pakai (Bundled)" when the app package covers the profile (nothing to download), "Terpasang" for an earlier install, else what it would download.
+    private func profileState(_ p: StorageProfile) -> String {
+        let st = Setup.status(profile: p)
+        if st.ready { return st.items.allSatisfy(\.bundled) ? "Siap Pakai (Bundled)" : "Terpasang" }
+        return "unduh ±\(gb(Setup.downloadBytes(profile: p)))"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
@@ -303,7 +333,7 @@ private struct QuickSetupView: View {
                                 HStack(alignment: .top, spacing: 8) {
                                     Image(systemName: model.settings.profile == p ? "largecircle.fill.circle" : "circle").foregroundStyle(model.settings.profile == p ? Color.accentColor : .secondary)
                                     VStack(alignment: .leading, spacing: 1) {
-                                        Text("\(p.title) · ±\(gb(p.estimateBytes))").font(.callout)
+                                        Text("\(p.title) · \(profileState(p))").font(.callout)
                                         Text(p.detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                                     }
                                     Spacer(minLength: 0)
@@ -321,16 +351,33 @@ private struct QuickSetupView: View {
                         Picker("", selection: $model.settings.edge) { ForEach(EdgeMode.allCases, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.segmented).labelsHidden()
                         OutputFolderPicker(model: model)
                     }
+                    card("Finder") { QuickActionButton(model: model) }
                 }
             }
             .frame(height: 400)
             VStack(spacing: 6) {
-                Button { model.finishQuickSetup(install: true) } label: { Text("Simpan & Siapkan Engine").frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent)
-                Button { model.finishQuickSetup(install: false) } label: { Text("Simpan & Lewati Dulu").frame(maxWidth: .infinity) }
+                if model.engine.status.ready {  // everything the chosen profile needs is already here: review the defaults and go
+                    Button { model.finishQuickSetup(install: false) } label: { Text("Mulai Pakai").frame(maxWidth: .infinity) }
+                        .buttonStyle(.borderedProminent)
+                } else {
+                    Button { model.finishQuickSetup(install: true) } label: { Text("Simpan & Siapkan Engine").frame(maxWidth: .infinity) }
+                        .buttonStyle(.borderedProminent)
+                    Button { model.finishQuickSetup(install: false) } label: { Text("Simpan & Lewati Dulu").frame(maxWidth: .infinity) }
+                }
             }
             .controlSize(.large)
         }
+    }
+}
+
+/// One click: writes the Finder workflow and opens System Settings > Extensions > Finder, where the user only has to tick it.
+private struct QuickActionButton: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        Text("Klik kanan foto atau video di Finder › Quick Actions › \(QuickAction.name).").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Button(model.quickActionInstalled ? "Pasang Ulang Quick Action Finder" : "Pasang Quick Action Finder") { model.installQuickAction() }.controlSize(.small)
+        if let n = model.quickActionNote { Text(n).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
     }
 }
 
@@ -367,9 +414,16 @@ private struct StorageSection: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Penyimpanan").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             if let u = model.usage {
-                Text("PutaranFile memakai \(gb(u.total))").font(.callout)
+                Text("PutaranFile memakai \(gb(u.total))" + (u.bundled > 0 ? " di folder data, dan \(gb(u.bundled)) di dalam app" : "")).font(.callout)
                 ForEach([("Konverter filee", u.filee), ("Model Foto (BiRefNet)", u.photoModel), ("Mesin Python (Foto)", u.engine), ("Modul Video (PyTorch, MatAnyone)", u.video)], id: \.0) { r in
                     HStack { Text(r.0); Spacer(); Text(gb(r.1)).foregroundStyle(.secondary) }.font(.caption)
+                }
+                if !model.duplicates.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Salinan ganda: \(model.duplicates.map(\.title).joined(separator: ", ")) · ±\(gb(model.duplicates.map(\.bytes).reduce(0, +)))").font(.caption).fixedSize(horizontal: false, vertical: true)
+                        Text("Versi lama meninggalkan salinan yang kini sudah ada di dalam app. App memakai yang di dalam app.").font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Button("Bersihkan Salinan Ganda") { model.cleanDuplicates() }.controlSize(.small)
+                    }
                 }
                 HStack {
                     Button("Hapus Modul Video") { model.remove("modul Video", u.video) { try Storage.removeVideo() } }.disabled(u.video == 0)
@@ -393,6 +447,18 @@ private struct MainTab: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             if !setup.status.ready || setup.isRunning { SetupCard(setup: setup) }
+            if !model.duplicates.isEmpty {  // after an upgrade: offered once, never done behind the user's back
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "externaldrive.badge.minus").foregroundStyle(.orange)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Ada salinan ganda dari versi lama (±\(gb(model.duplicates.map(\.bytes).reduce(0, +))))").font(.callout)
+                        Text("App sudah membawa file yang sama; yang di folder data tidak terpakai lagi.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Button("Bersihkan") { model.cleanDuplicates() }.controlSize(.small)
+                    }
+                }
+                .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 12).fill(Color.orange.opacity(0.10)))
+            }
             DropZone(model: model)
             if !model.pending.isEmpty { Chips(model: model) }
             if let n = model.notice { Text(n).font(.caption).foregroundStyle(.orange) }
@@ -456,6 +522,7 @@ private struct SettingsTab: View {
                     .font(.caption2).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
             }
             section("Lokasi Output") { OutputFolderPicker(model: model) }
+            section("Finder") { QuickActionButton(model: model) }
             Divider()
             StorageSection(model: model)
             Text("Seret tetap satu langkah: pengaturan ini hanya menentukan nilai bawaan di baliknya.")

@@ -20,6 +20,8 @@ sealed class AppModel
     public string? StorageNote { get; private set; }
     public StorageUsage? Usage { get; private set; }
     public bool UsageLoading { get; private set; }
+    /// <summary>Copies in app data that the app package already carries (found after an upgrade from v0.2.0). Offered for cleanup, never deleted by itself.</summary>
+    public List<Duplicate> Duplicates { get; private set; } = new();
     public List<string> Pending { get; private set; } = new();
     public bool MenuInstalled { get; private set; }
     public event Action? Changed;
@@ -38,7 +40,13 @@ sealed class AppModel
         ShowQuickSetup = !settings.HasCompletedOnboarding;
         jobs.Changed += () => _ui(() => Changed?.Invoke());
         MenuInstalled = OperatingSystem.IsWindows() && ExplorerMenu.IsInstalled(new HkcuRegistry());
+        ScanDuplicates();  // once at startup; the hashes are cached, so a later launch costs nothing
     }
+
+    public void ScanDuplicates() => _ = Task.Run(() => { var d = Storage.Duplicates(_env); _ui(() => { if (d.Count == 0 && Duplicates.Count == 0) return; Duplicates = d; Raise(); }); });
+
+    /// <summary>An NVIDIA PC running a package whose PyTorch is the CPU build: the optional one-click CUDA upgrade of the Video module.</summary>
+    public bool CanUpgradeCuda => Hardware.Vendor == "nvidia" && File.Exists(Runtime.BundledPython(_env)) && !SetupRunner.VideoIsCuda(_env);
 
     public bool SetupRunning => SetupPhase == Phase.Running;
     void Raise() => Changed?.Invoke();
@@ -70,7 +78,12 @@ sealed class AppModel
         Raise();
     }
 
-    public void StartSetup()
+    public void StartSetup() => RunSetup((r, report, ct) => r.RunAsync(Settings.Profile, report, ct));
+
+    /// <summary>"Upgrade Video ke Akselerasi CUDA": same progress card and Cancel as the setup.</summary>
+    public void UpgradeVideoToCuda() => RunSetup((r, report, ct) => r.UpgradeVideoToCudaAsync(report, ct));
+
+    void RunSetup(Func<SetupRunner, Action<double, string>, CancellationToken, Task> work)
     {
         if (SetupRunning) return;
         SetupPhase = Phase.Running; SetupProgress = 0; SetupLabel = "Memulai"; SetupError = null;
@@ -81,7 +94,7 @@ sealed class AppModel
         {
             try
             {
-                await runner.RunAsync(profile, (p, label) => _ui(() => { if (SetupPhase == Phase.Running && SetupLabel != "Membatalkan") { SetupProgress = Math.Max(SetupProgress, p); SetupLabel = label; Raise(); } }), cts.Token);
+                await work(runner, (p, label) => _ui(() => { if (SetupPhase == Phase.Running && SetupLabel != "Membatalkan") { SetupProgress = Math.Max(SetupProgress, p); SetupLabel = label; Raise(); } }), cts.Token);
                 _ui(() => SetupPhase = Phase.Idle);
             }
             catch (OperationCanceledException) { _ui(() => SetupPhase = Phase.Cancelled); }
@@ -142,8 +155,10 @@ sealed class AppModel
     {
         try { action(); StorageNote = $"{what} dihapus."; } catch (Exception e) when (e is SetupException or IOException or UnauthorizedAccessException) { StorageNote = e.Message; }
         Status = Setup.Status(Settings.Profile, _env);
-        RefreshUsage();
+        RefreshUsage(); ScanDuplicates();
     }
+
+    public void CleanDuplicates() { var d = Duplicates; Remove(() => Storage.RemoveDuplicates(d, _env), "Salinan ganda"); }
 
     public void RemoveVideo() => Remove(() => Storage.RemoveVideo(_env), "Modul Video");
     public void RemoveAi() => Remove(() => Storage.RemoveAi(_env), "Semua mesin dan model AI");

@@ -84,6 +84,30 @@ static class SelfTest
         }
         Theme.Light = true;
 
+        // the Quick Setup of a package that carries its runtime: every row "Siap Pakai (Bundled)" and one "Mulai Pakai" (stand-in files, temp folder)
+        var fake = MakeFakeBundle(Path.Combine(Path.GetTempPath(), "pf-selftest-" + Guid.NewGuid().ToString("N")[..8]));
+        Environment.SetEnvironmentVariable("PUTARANFILE_BUNDLED", Path.Combine(fake, "bundled"));
+        Environment.SetEnvironmentVariable("PUTARANFILE_HOME", Path.Combine(fake, "home"));
+        try
+        {
+            var bm = new AppModel(new AppSettings { Profile = StorageProfile.Photo }, jobs, new SetupRunner(Env.Real), a => a());
+            Check(bm.Status.Ready && bm.Status.Items.All(i => i.Bundled && i.Detail == "Siap Pakai (Bundled)"), "a bundled package: every part is Siap Pakai (Bundled), nothing to download");
+            Check(Setup.DownloadBytes(StorageProfile.Photo) == 0 && !Setup.Status(StorageProfile.Full).Ready, "the Standard package is ready for photo and only the Video module is missing");
+            foreach (var light in new[] { true, false })
+            {
+                Theme.Light = light;
+                bm.ShowQuickSetup = true;
+                var bp = new PopoverView(bm) { Live = true }; bp.Rebuild();
+                Render(Path.Combine(dir, $"popover_quick_bundled_{(light ? "light" : "dark")}.png"), new Border { Child = bp, Padding = new Thickness(14), Background = Brushes.Transparent }, 392, 0);
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PUTARANFILE_BUNDLED", null); Environment.SetEnvironmentVariable("PUTARANFILE_HOME", null);
+            try { Directory.Delete(fake, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            Theme.Light = true;
+        }
+
         // 0% idle: a hidden Donut is not on screen and holds no running animation clock
         var w = new DonutWindow();
         Check(!w.IsShown, "the Donut window is not shown until a drag asks for it");
@@ -96,6 +120,22 @@ static class SelfTest
         var cmd = ExplorerMenu.CommandLine(@"C:\Program Files\PutaranFile\PutaranFile.exe");
         Check(cmd == "\"C:\\Program Files\\PutaranFile\\PutaranFile.exe\" --removebg \"%1\"", "Explorer menu command line is quoted: " + cmd);
         _ = settingsPath;
+    }
+
+    /// <summary>Stand-ins for the Standard package's <c>bundled\</c>: empty programs, the photo packages' folders, a model file of the exact size.</summary>
+    static string MakeFakeBundle(string root)
+    {
+        var b = Path.Combine(root, "bundled");
+        foreach (var rel in new[] { @"bin\ffmpeg.exe", @"bin\ffprobe.exe", @"filee\filee-cli.exe", @"python\python.exe" })
+        { Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(b, rel))!); File.WriteAllBytes(Path.Combine(b, rel), new byte[1]); }
+        foreach (var m in Setup.EngineMarkers(StorageProfile.Photo)) Directory.CreateDirectory(Path.Combine(b, "python", "Lib", "site-packages", m));
+        foreach (var (path, bytes) in Setup.Models(StorageProfile.Photo))
+        {
+            var f = Path.Combine(b, "smart-rembg", "models", path.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(f)!);
+            using var fs = File.Create(f); fs.SetLength(bytes);
+        }
+        return root;
     }
 
     static UIElement Backdrop(bool light, FrameworkElement over)
