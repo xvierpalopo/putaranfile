@@ -68,7 +68,7 @@ static class SelfTest
                     var shotName = $"donut_{mode}_{name}{(flip ? "_B" : "_A")}.png";
                     Render(Path.Combine(dir, shotName), Backdrop(light, v), 600, 440);
                 }
-            var pop = new PopoverView(model) { Live = true };
+            PopoverView pop = null!;
             foreach (var (name, setup) in new (string, Action)[]
                 {
                     ("quick", () => { model.ShowQuickSetup = true; }),
@@ -77,6 +77,7 @@ static class SelfTest
                     ("settings", () => { model.ShowQuickSetup = false; model.ClearPending(); pop.Current = PopoverView.Tab.Settings; }),
                 })
             {
+                pop = new PopoverView(model) { Live = true };  // a fresh one per picture: a visual can have only one parent
                 setup(); pop.Rebuild();
                 Render(Path.Combine(dir, $"popover_{name}_{mode}.png"), new Border { Child = pop, Padding = new Thickness(14), Background = Brushes.Transparent }, 392, 0);
             }
