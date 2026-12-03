@@ -428,7 +428,6 @@ public sealed class SetupRunner
         var env = Runtime.Environment_(_env);
         // with -P: the scripts folder (the app package's, else the copy in app data) and the Video module's folder, never the caller's cwd
         env["PYTHONPATH"] = string.Join(Path.PathSeparator, new[] { Runtime.ScriptsDir(_env) }.Concat((engine?.Site ?? Array.Empty<string>()).Where(Directory.Exists)));
-        env["NUMBA_CACHE_DIR"] = Path.Combine(Rembg, ".numba-cache");
         env["PIP_NO_CACHE_DIR"] = "1";
         var runner = new ProcessRunner(exe, args, env, stdoutLines: lines, stderrEvents: l => { lines?.Invoke(l); return null; }, captureStdout: true);
         using var poll = new CancellationTokenSource();

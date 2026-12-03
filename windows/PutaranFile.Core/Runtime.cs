@@ -89,8 +89,8 @@ public static class Runtime
     {
         env ??= Env.Real;
         var path = string.Join(Path.PathSeparator, ExtraBinDirs(env).Where(Directory.Exists).Concat(PathDirs(env)));
-        // the layers' locations (smart-rembg finds models and MatAnyone with them) and a bytecode cache in app data, so the package folder is never written to
-        var e = new Dictionary<string, string> { ["PATH"] = path, ["PYTHONUTF8"] = "1", ["PYTHONIOENCODING"] = "utf-8", ["PUTARANFILE_HOME"] = Home(env), ["PYTHONPYCACHEPREFIX"] = Path.Combine(Home(env), ".pycache") };
+        // the layers' locations (smart-rembg finds models and MatAnyone with them) and the bytecode and numba (pymatting) caches in app data, so the package folder is never written to
+        var e = new Dictionary<string, string> { ["PATH"] = path, ["PYTHONUTF8"] = "1", ["PYTHONIOENCODING"] = "utf-8", ["PUTARANFILE_HOME"] = Home(env), ["PYTHONPYCACHEPREFIX"] = Path.Combine(Home(env), ".pycache"), ["NUMBA_CACHE_DIR"] = Path.Combine(Rembg(env), ".numba-cache") };
         if (Bundled(env) is { } b) e["PUTARANFILE_BUNDLED"] = b;
         return e;
     }

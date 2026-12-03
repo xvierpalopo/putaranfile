@@ -178,7 +178,6 @@ public static class Sidecar
                 var eng = Runtime.Engine(Setup.EngineMarkers(video ? StorageProfile.Full : StorageProfile.Photo), env) ?? throw new ToolMissing(Runtime.Bundled(env) is null ? "smart-rembg" : video ? "mesin AI Video" : "mesin AI Foto");
                 // with -P: the scripts folder (+ the Video module's folder), never the caller's cwd
                 e["PYTHONPATH"] = string.Join(Path.PathSeparator, new[] { Runtime.ScriptsDir(env) }.Concat(eng.Site.Where(Directory.Exists)));
-                e["NUMBA_CACHE_DIR"] = Path.Combine(Runtime.Rembg(env), ".numba-cache");
                 return new ProcessRunner(eng.Python, Arguments(job, plan), e);
             case Engine.Filee:
                 if (!File.Exists(Runtime.FileeCli(env))) throw new ToolMissing("filee");

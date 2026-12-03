@@ -118,7 +118,8 @@ public class WindowsBundledE2E
         }
 
         // 6. nothing was written into the package
-        Assert.Empty(Directory.GetDirectories(bundled, "__pycache__", SearchOption.AllDirectories));
+        var pycache = Directory.GetDirectories(bundled, "__pycache__", SearchOption.AllDirectories).Select(d => Path.GetRelativePath(bundled, d)).ToArray();
+        Assert.True(pycache.Length == 0, "__pycache__ written into the package: " + string.Join(" | ", pycache));
         Say("package untouched: no __pycache__ inside bundled");
     }
 }
