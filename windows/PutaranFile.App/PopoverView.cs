@@ -365,12 +365,13 @@ sealed class PopoverView : Border
         return root;
     }
 
-    /// <summary>Disk each profile takes on this PC (estimates; the numbers measured in CI are in docs/HANDOFF.md). NVIDIA's CUDA PyTorch wheel is much bigger than the CPU one.</summary>
+    /// <summary>Disk each profile takes on this PC. Core/Photo/Full(CPU) are MEASURED by windows-e2e (run 47192210404: 370 / 1888 / 3424 MB, nothing left in .downloads);
+    /// the NVIDIA figure (CUDA PyTorch wheel) is an estimate, CI has no GPU. Re-measure when requirements.*.lock.txt change.</summary>
     long EstimateFor(StorageProfile p) => p switch
     {
-        StorageProfile.Core => 600_000_000,
-        StorageProfile.Photo => 1_900_000_000,
-        _ => _m.Hardware.Vendor == "nvidia" ? 7_000_000_000 : 3_300_000_000,
+        StorageProfile.Core => 370_000_000,
+        StorageProfile.Photo => 1_890_000_000,
+        _ => _m.Hardware.Vendor == "nvidia" ? 7_000_000_000 : 3_430_000_000,
     };
 
     static UIElement Card(string title, UIElement content) => Ui.Card(Ui.Stack(Ui.Text(title, 11.5, Theme.Dim, FontWeights.SemiBold).Pad(0, 0, 0, 6), content));
