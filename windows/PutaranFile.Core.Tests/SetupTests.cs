@@ -239,6 +239,8 @@ public class StorageTests
 
 /// <summary>Real downloads, real pip, real models: <c>PUTARANFILE_E2E=1</c>. CI runs it on a Windows runner (filee zip + BiRefNet + pip + torch); it also measures the disk each profile takes.
 /// One long test on purpose: the stages depend on each other and an installation is too slow to repeat.</summary>
+// one at a time: ProcessRunner.TerminateAll() cancels every active runner of the process, including another test's
+[Collection("Processes")]
 public class WindowsE2E
 {
     readonly Xunit.Abstractions.ITestOutputHelper _out;

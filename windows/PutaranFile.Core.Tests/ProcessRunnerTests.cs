@@ -25,6 +25,8 @@ static class Sh
     }
 }
 
+// one at a time: ProcessRunner.TerminateAll() cancels every active runner of the process, including another test's
+[Collection("Processes")]
 public class ProcessRunnerTests
 {
     [Fact]
@@ -81,6 +83,8 @@ public class ProcessRunnerTests
     }
 }
 
+// one at a time: ProcessRunner.TerminateAll() cancels every active runner of the process, including another test's
+[Collection("Processes")]
 public class JobObjectTests
 {
     static Process StartTree()
