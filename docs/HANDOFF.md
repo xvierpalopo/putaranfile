@@ -1,103 +1,74 @@
-# HANDOFF — Milestone 5 selesai, menunggu konfirmasi sebelum Milestone 6 (Windows)
+# HANDOFF — Milestone 6 selesai (v0.2.0), menunggu uji manual di PC Windows sungguhan
 
-Tanggal: 2026-12-04 · App: **PutaranFile** (`app.putaranfile`, rilis publik pertama **v0.1.0**) · Repo: https://github.com/xvierpalopo/putaranfile (branch `main`).
-Status: **M5 selesai** = app portabel untuk Mac lain, First-Run Setup, `.dmg` ringan, repo publik, GitHub Actions rilis. Berhenti di sini untuk konfirmasi Anda.
-Baca juga `docs/PLAN.md` (§9 kontrak M5) dan `docs/GLOSSARY.md`. Catatan M1–M4 (Donut kontekstual, Kompres, audit `filee`, Quick Action) tetap berlaku dan ada di `docs/PLAN.md` serta riwayat git.
+Tanggal: 2026-12-04 · App: **PutaranFile** (`app.putaranfile`) · Repo: https://github.com/xvierpalopo/putaranfile (branch `main`).
+Rilis: **v0.2.0** https://github.com/xvierpalopo/putaranfile/releases/tag/v0.2.0 (workflow run 47195410505: `build-macos`, `build-windows`, `windows-e2e`, `release` semuanya hijau).
+Baca juga `docs/PLAN.md` (§9 kontrak M5, §10 kontrak M6) dan `docs/GLOSSARY.md`. Catatan M1–M5 yang tidak berubah ada di riwayat git dan PLAN.
 
-## 1. Yang berubah di M5
-| Area | Sebelum | Sekarang |
+## 1. Yang terbit di v0.2.0
+| Berkas | Ukuran | Catatan |
 |---|---|---|
-| Lokasi tools | `Info.plist` menyimpan path absolut ke `tools/` di folder proyek | Tidak ada path absolut di mana pun. Runtime di `~/Library/Application Support/PutaranFile/` (`Runtime.home`), skrip Python di `PutaranFile.app/Contents/Resources/smart-rembg/` |
-| Pencarian tool | `PUTARANFILE_TOOLS` → Info.plist → `Resources/tools` → `tools/` di atas biner/cwd | `PUTARANFILE_TOOLS` → `Runtime.home` → (hanya saat `swift run`/`swift test`, bukan `.app`, tanpa `PUTARANFILE_HOME`) `tools/` repo |
-| `ffmpeg` / Python | `/opt/homebrew/bin/ffmpeg` tertulis di kode; wrapper menambah PATH sendiri | `Runtime.find`: `PUTARANFILE_FFMPEG`/`_PYTHON` → `home/bin` → `/opt/homebrew/bin` → `/usr/local/bin` (+ lokasi `python@3.12` Homebrew dan python.org). Semua Sidecar dijalankan dengan `PATH` yang sudah dilengkapi (`Runtime.environment`), karena app dari Finder hanya punya `/usr/bin:/bin:/usr/sbin:/sbin` |
-| Setup | manual (`tools/` sudah ada di mesin pengembang) | **Kartu "Siapkan PutaranFile"** di Popover + `PutaranFile --doctor` / `--setup`. Lima baris status (filee, ffmpeg, Python 3.12, Mesin AI, Model AI), tombol **Siapkan Engine** (progress nyata + Batal), perintah `brew install …` yang bisa disalin untuk ffmpeg/Python |
-| Distribusi | `scripts/bundle.sh` ke `/Applications` | + `scripts/make-dmg.sh` (`hdiutil`), `.github/workflows/release.yml`, repo publik |
-| Dipertahankan | | Bundle id `app.putaranfile`, **tanpa `NSServices`** di Info.plist, Quick Action `open -g -b app.putaranfile "$@"` (`scripts/install-quick-action.sh` tidak diubah) |
+| `PutaranFile-macOS-arm64.dmg` | **685.424 B (669 KiB)** | `hdiutil verify` VALID; macOS 14+, Apple Silicon, ad-hoc (tidak ternotarisasi) |
+| `PutaranFile-Windows-x64-Portable.zip` | **60.591.865 B (57,8 MiB)** | `PutaranFile.exe` single-file self-contained (.NET 8 + WPF, tanpa trimming) 65,96 MB terurai, skrip smart-rembg, `install-context-menu.ps1`, `README-WINDOWS.txt`, LICENSE, notices. Tanpa model AI, tanpa Python |
+| `SHA256SUMS.txt` | 197 B | checksum kedua berkas; `shasum -c` OK pada unduhan ulang dari halaman rilis |
 
-Algoritma matting (`photo.py`, `video.py`) dan seluruh kode Python tidak disentuh. Keputusan tambahan saya yang perlu Anda ketahui:
-- **MatAnyone diunduh file per file** (58 file kecil, ±0,3 MB, di commit terpin `e5ddc53…`) dari repo penulisnya, bukan tarball: tarball commit itu ±70 MB berisi video demo. Daftar file ada di `Setup.matanyoneFiles`. Teks lisensi S-Lab ikut terunduh.
-- **`tools/smart-rembg/tests/fixtures/` tidak di-commit** (foto `headphones_src.jpg`): lisensinya tidak tercatat di mana pun, dan repo ini publik. Tes Python butuh foto itu (atau `SMART_REMBG_TEST_PHOTO=<foto>`).
-- **Identitas commit** repo ini disetel lokal ke `xvierpalopo` + alamat `noreply` GitHub, supaya email pribadi dari konfigurasi git global tidak masuk riwayat publik.
+Isi rilis: Quick Setup (layar sekali jalan), profil modular `core`/`photo`/`full`, deteksi GPU Apple/NVIDIA/AMD/Intel/CPU, port Windows Preview (WPF), Kelola Penyimpanan, README baru, About + Topics GitHub terpasang.
 
-## 2. Perilaku Setup (kontrak singkat)
-- Urutan: filee (curl resumable `-C -`, **SHA256 dipin di kode** harus cocok sebelum diekstrak; `install.sh`/`uninstall.sh` tidak pernah diekstrak; `lsregister -u` agar Filee.app tidak menjadi penyedia Services) → salin skrip → MatAnyone → `python3.12 -P -m venv` → `pip install --no-cache-dir -r requirements.lock.txt` (progress dari baris `Downloading` pip) → `smart-rembg setup` (model; progress dari ukuran folder) → `smart-rembg doctor`.
-- Idempoten: tiap langkah memeriksa dulu. **Batal** = `killpg` seluruh process group (curl/pip/smart-rembg); yang tersisa hanya `.part` yang dilanjutkan pada percobaan berikut. Status "siap" memeriksa ukuran model persis dan folder kunci hasil pip, jadi tak ada setengah-pasang yang tampak lengkap.
-- Cek disk: butuh ±3,6 GB bebas untuk semuanya, ditolak dengan pesan jelas bila kurang.
-- Skrip di Application Support disegarkan otomatis saat app baru dibuka pertama kali (`SetupRunner.syncIfStale`, stempel versi). Symlink `smart-rembg` buatan pengembang tidak pernah ditulisi.
-- Memperbarui `requirements.lock.txt` **tidak** membangun ulang venv yang sudah ada (`shortcut:`): hapus `…/PutaranFile/smart-rembg/.venv` lalu Siapkan Engine.
+## 2. Ukuran disk nyata per profil (terpasang dari nol, `--no-cache-dir`, `.downloads` kosong)
+| Profil | macOS (MiB/GiB) | Windows tanpa GPU (windows-e2e, run 47195410505) |
+|---|---|---|
+| `core` | 297 MiB | 370 MB = 353 MiB (filee Windows lebih besar) |
+| `photo` | ±1,71 GiB (1.840 MB, nilai `Profile.estimateBytes`) | 1.888 MB = 1,76 GiB (filee 370 + model 973 + mesin Python 543) |
+| `full` | 2,34 GiB (2.391 MiB) | 3.424 MB = 3,19 GiB (+ video-module 1.521 MB: PyTorch CPU + MatAnyone) |
 
-## 3. Rilis dan repo
-**v0.1.0 sudah terbit**: https://github.com/xvierpalopo/putaranfile/releases/tag/v0.1.0 (`PutaranFile-macOS-arm64.dmg` 586 KB + `SHA256SUMS.txt`; tautan `releases/latest/download/…` di README diuji: unduhan cocok dengan checksum dan `hdiutil verify` VALID). Rilis berikutnya:
-```
-git tag v0.1.1 && git push origin v0.1.1     # memicu .github/workflows/release.yml (macos-15)
-```
-Workflow (`macos-15`, bukan `macos-14` seperti di rencana awal: GitHub menjawab "configuration 'macos-14-arm64-us-default' is not supported" pada 2026-12-04; app tetap menargetkan macOS 14+): `swift build -c release` → `swift test` (tes yang butuh model/filee/ffmpeg melewati dirinya sendiri) → `scripts/make-dmg.sh` → `SHA256SUMS.txt` → GitHub Release dengan `PutaranFile-macOS-arm64.dmg`. `workflow_dispatch` membangun dan mengunggah artefak tanpa membuat rilis. Versi app diambil dari nama tag. Tag memakai nomor `v0.1.0` karena ini rilis publik pertama (nomor 0.4.0 sebelumnya hanya label milestone internal).
-Tata letak untuk M6: `Package.swift`, `Sources/`, `Tests/` tetap di akar (macOS); folder **`windows/`** dicadangkan di akar dan belum ada. `.gitignore` mengecualikan `.build/ dist/ *.dmg tools/filee/ tools/smart-rembg/{.venv,models,vendor,out}/ gambar/ docs/m2..m4/` dan fixture uji.
+NVIDIA `full` (wheel PyTorch CUDA) ≈ 7 GB **perkiraan**, CI tidak punya GPU. UI Windows (`PopoverView.EstimateFor`) sudah memakai angka terukur ini.
+Catatan: permintaan sesi ini menyebut macOS `photo` 1,75 GiB, tetapi nilai terukur di kode (1.840 MB) = 1,71 GiB; yang dipakai README/docs adalah nilai kode. Log ukur macOS asli ada di scratchpad sesi M6 bagian 1 dan sudah dihapus; ukur ulang bila ingin memastikan (`PUTARANFILE_HOME=/tmp/x PutaranFile --setup`).
 
-## 4. Pasang di mesin Anda sendiri (pemilik repo)
-`/Applications/PutaranFile.app` buatan M4 **tidak saya ganti** dan masih menunjuk `tools/` lama di Info.plist. Untuk beralih ke build portabel tanpa mengunduh ulang 2 GB:
-```
-cd <folder proyek>
-scripts/bundle.sh /Applications/PutaranFile.app
-mkdir -p ~/Library/Application\ Support/PutaranFile
-ln -s "$PWD/tools/smart-rembg" ~/Library/Application\ Support/PutaranFile/smart-rembg
-ln -s "$PWD/tools/filee"       ~/Library/Application\ Support/PutaranFile/filee
-/Applications/PutaranFile.app/Contents/MacOS/PutaranFile --doctor        # harus semua "ok"
-```
-(Atau biarkan Popover menyiapkannya dari nol.) Jangan simpan dua salinan `.app` yang terdaftar: `scripts/bundle.sh` mendaftarkan hasilnya ke LaunchServices kecuali `PUTARANFILE_REGISTER=0` (dipakai `make-dmg.sh`).
-
-## 5. Hasil verifikasi (dijalankan sesi ini)
+## 3. Verifikasi (run tag v0.2.0)
 | Cek | Hasil |
 |---|---|
-| `swift build -c release` | lulus |
-| `swift test` | **80 lulus**, 0 gagal (69 lama + 11 baru di `SetupTests`; yang butuh model asli/sweep dilewati tanpa env). Dengan runtime hasil Setup nyata (`PUTARANFILE_HOME=… PUTARANFILE_E2E=1`): doctor, foto → PNG RGBA, video sampai tahap matting lalu **cancel bersih (<3 dtk, 0 proses, 0 file sisa)**: 3 lulus |
-| Tes portabilitas | `.app` (1,7 MB) dibangun ke `/tmp/PutaranFilePortable/PutaranFile.app`, dijalankan dengan `env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin`, cwd `/`. `grep -rIl evanskano` di seluruh bundle: **kosong**; `strings` pada biner: **0** kemunculan; `Info.plist`: tanpa `PutaranFileTools`, **0 `NSServices`**. `--doctor` menemukan ffmpeg dan Python di `/opt/homebrew/bin` walau PATH minimal, dan tidak memakai `tools/` repo (home kosong → filee/Mesin AI/Model AI "MISSING", exit 3) |
-| First-Run Setup nyata | Dari nol di `PUTARANFILE_HOME="…/Application Support/PutaranFile"` (path berspasi, env minimal): filee dilanjutkan dari unduhan parsial 130 MB lewat jaringan nyata + SHA256 cocok → skrip → 58 file MatAnyone → venv py3.12 → `pip install` lock (42 paket) → model (BiRefNet + MatAnyone) → `doctor`: **"Selesai: semua siap." exit 0**. Ukuran: filee 297 MB, venv 1,0 GB, model 1,0 GB, vendor 408 KB (total 2,3 GB); `.downloads` terhapus; `smart-rembg doctor` → `ok:true, mps:true`. Sekitar 20–25 menit di jaringan lambat mesin ini |
-| Batal Setup | SIGINT saat `pip install` berjalan → pesan "Dibatalkan…", **exit 130**, 0 proses `curl`/`pip`/`PutaranFile` tersisa, venv hanya berisi `pip` (tidak ada paket setengah terpasang). Sebelumnya tes unit: SHA256 salah ditolak dan unduhan dibuang; MatAnyone dengan satu file hilang tidak dipublikasikan |
-| Idle app dari salinan `/tmp` | `top` 4 sampel: **0,0 % CPU**, 32 MB, 6–7 thread, 0 proses anak |
-| `scripts/make-dmg.sh` | `dist/PutaranFile-macOS-arm64.dmg` = **586 KB** (600.569 B); `hdiutil verify`: **VALID**; isi: `PutaranFile.app`, tautan `Applications`, `Install Quick Action.command` (+x); `codesign --verify --strict` pada `.app` di dalam image OK; tanpa path pribadi |
-| Audit `git ls-files` | **61 file**, terbesar ±23 KB (kode); **0** file > 10 MB; **0** kemunculan `evanskano`/`/Users/`/email pribadi; **0** token/secret (pola `ghp_`, `AKIA`, kunci privat, `api_key`, `secret`, `password`…); 0 file dari `gambar/`, `models/`, `docs/m2..m4/`, `tools/filee/`, `.venv`, `vendor`, `out`, `*.dmg`, `dist/`, `.DS_Store` |
-| Selftest | `SELFTEST OK` (home kosong, jadi kartu Setup tampil); tangkapan layar kartu hanya lokal |
-| GitHub Actions (`workflow_dispatch`, run 47174221751) | **hijau dalam 1m32s** di `macos-15`: build release, `swift test` **80 tes lulus** (13 suite, tanpa model), `make-dmg.sh` (`.dmg` 588 KB, `hdiutil verify` VALID), `SHA256SUMS.txt`; artefak diunduh ulang dan `shasum -c` OK |
+| macOS `swift test` (CI `macos-15`) | **90 tes / 16 suite lulus** (model, filee, ffmpeg dilewati sendiri) |
+| Windows `dotnet test` (CI `windows-latest`) | **111 lulus, 1 dilewati** (E2E, hanya jalan di job `windows-e2e`), 0 gagal |
+| Selftest WPF (offscreen) | 24 PNG (Donut terang/gelap × foto/video/PDF/campuran × Side A/B, Popover utama/Quick Setup/Chips/Pengaturan) dirender dari `dotnet run` **dan** dari `exe` hasil publish di zip; `all checks` PASS |
+| Uji asap exe terpublikasi | `--install-menu` menulis kunci HKCU yang benar, `--uninstall-menu` menghapusnya |
+| `windows-e2e` (runner AMD64 tanpa GPU) | filee zip (SHA256) → `photo` → `doctor` ok → foto nyata → PNG RGBA → `full` → `doctor` ok → video 1 dtk → WebM `vp9`, `alpha_mode=1` → cancel: **0 proses python/ffmpeg tersisa, 0 file parsial** |
+| Artefak `windows-selftest-screens` (dilihat langsung) | Popover: rapi, tidak terpotong, teks terbaca, kartu Setup dan Pengaturan lengkap. Donut gelap: irisan, ikon, label jelas. **Donut terang: tampil bening dan tidak hitam/terpotong, tetapi pucat (irisan dan label abu-abu tipis di atas latar krem), kontrasnya paling lemah di antara semua tangkapan.** Render offscreen tidak punya blur backdrop, jadi tampilan nyata bisa berbeda |
+| Ruang lingkup yang tidak disentuh | fitur macOS (`Sources/`, `Tests/`), algoritma `tools/smart-rembg/` |
 
+## 4. Belum diverifikasi / risiko (jujur)
+- **Windows Preview belum pernah dijalankan di PC sungguhan oleh manusia.** CI membuktikan logika, render offscreen, registri, dan pekerjaan AI nyata di CPU; **tidak** membuktikan: drag global Ctrl+seret dari Explorer, perilaku DPI/multi-monitor, tampilan Donut nyata di atas desktop, SmartScreen, GPU (CUDA/DirectML/NVENC/AMF/QSV) — runner CI tidak punya GPU.
+- Donut mode terang di Windows pucat (lihat §3); perbaikan kontras = pekerjaan `akhirdepan`, belum dikerjakan.
+- NVIDIA/AMD/Intel: jalur DirectML dan CUDA hanya diuji sampai pemilihan paket (`Hardware` tests), bukan eksekusi di GPU.
+- Gatekeeper pada Mac lain dan klik mouse nyata "Remove BG Pro" di Finder: tetap belum terbukti (dari M5/M4).
+- Rilis tanpa tanda tangan (macOS ad-hoc, Windows tanpa Authenticode): peringatan Gatekeeper/SmartScreen wajar, sudah dijelaskan di README.
+- `requirements.*.lock.txt` memin versi PyPI/pytorch.org; bisa hilang suatu hari. Ukur ulang ukuran profil bila lock berubah.
+- MatAnyone = S-Lab, **non-komersial** (fitur video). Mac Intel dan macOS < 14 tidak didukung.
+- Peringatan CI (Node 20 deprecated, CA1416 pada tes `JobObject`, xUnit2029) hanya informasi.
+- Disk lokal: sesi ini menghapus scratchpad 2,9 GB milik sesi bagian 1 (SDK .NET, rumah uji Setup). Sisa `~/.nuget` ±98 MB dan scratchpad sesi lama lain (±506 MB, `/private/tmp/claude-501/s/904088346850`) tidak disentuh.
 
-## 6. Belum diverifikasi / risiko (jujur)
-- **Gatekeeper pada Mac lain**: build ad-hoc, tidak ternotarisasi. `xattr -cr` dan "Open Anyway" adalah jalur yang didokumentasikan di README; saya tidak punya Mac kedua untuk mencobanya. `Install Quick Action.command` dari `.dmg` yang berkarantina juga akan ditahan Gatekeeper pada klik ganda (buka dengan klik kanan → Open, atau `xattr -cr` pada `.dmg`/hasil salinannya).
-- **Klik mouse nyata pada "Remove BG Pro" di Finder tetap belum terbukti** (dari M4); notifikasi macOS butuh izin Anda.
-- Mac Intel tidak didukung (arm64 saja; torch `mps`). macOS < 14 tidak didukung.
-- `requirements.lock.txt` adalah `pip freeze` dari venv pengembang: sudah terbukti terpasang dari nol di sesi ini, tetapi versi yang dipin bisa hilang dari PyPI suatu hari. `pip` yang dibatalkan dengan SIGTERM meninggalkan folder sementara di `$TMPDIR` (dibersihkan macOS).
-- Unduhan GitHub dari jaringan Anda lambat (filee 143 MB ≈ 30 menit pada sesi ini, sementara PyPI/Hugging Face jauh lebih cepat); itu menentukan lama First-Run Setup di mesin ini.
-- Disk bebas mesin ini ±7 GiB; ruang kerja Setup puncaknya ±3,6 GB.
-- Sebelumnya tetap berlaku: MatAnyone = S-Lab, **non-komersial**; PDF hanya satu mode kompres; OGG tidak ada; `.doc/.rtf/.odt/.ppt/.odp` tanpa Donut; staging `.putaranfile-*` tertinggal bila app di-SIGKILL.
+## 5. Checklist uji manual di PC Windows sungguhan (±15 menit)
+1. Unduh zip dari halaman rilis, cocokkan `Get-FileHash .\PutaranFile-Windows-x64-Portable.zip -Algorithm SHA256` dengan `SHA256SUMS.txt`.
+2. Ekstrak, jalankan `PutaranFile.exe`. SmartScreen: More info → Run anyway. Ikon ⊚ muncul di area notifikasi.
+3. Quick Setup muncul sekali: GPU/CPU terdeteksi benar? Pilih `core`, tekan **Simpan & Siapkan Engine**: progres jalan, filee terunduh, **Batal** di tengah lalu **Siapkan Engine** lagi (harus melanjutkan unduhan, bukan mulai dari nol).
+4. Tahan **Ctrl**, seret foto dari Explorer: Donut muncul **di kursor**, bening (tidak hitam solid, tidak terpotong), Tab/roda mouse membalik sisi, Esc menutup. Coba di monitor kedua dan DPI 125/150%.
+5. Konversi satu file (mis. PNG → JPG) dan Kompres (3 level): file baru di samping asli, asli utuh.
+6. Pengaturan → **Buka Pengaturan Awal…** → pilih `photo` (pasang Python 3.12 dan ffmpeg lewat perintah `winget` di kartu): Remove BG satu foto → PNG tanpa halo putih di atas latar gelap.
+7. Pengaturan → **Buka Pengaturan Awal…** → `full`: Remove BG video 2–3 dtk → `.webm` ber-alpha (putar di Chrome/OBS). Cancel di tengah: Task Manager tanpa `python.exe`/`ffmpeg.exe` sisa.
+8. Ada GPU? Catat vendor yang tampil di kartu perangkat dan apakah encoder (NVENC/AMF/QSV) dipakai; coba juga **CPU saja**.
+9. Pengaturan → Pasang ke Menu: klik kanan foto → **Remove BG Pro (PutaranFile)** (Windows 11: Show more options). Lalu **Hapus dari Menu**; kunci registri hilang.
+10. Pengaturan → Penyimpanan: ukuran mendekati §2; **Hapus Modul Video**, lalu **Hapus Semua AI**: folder `%LOCALAPPDATA%\PutaranFile` mengecil dan app tetap hidup.
+11. Idle: Task Manager, `PutaranFile.exe` 0% CPU selama 1 menit, tanpa proses anak.
+Catat hasilnya sebagai issue di GitHub (sertakan `smart-rembg --detect-hardware` dan versi Windows).
 
-## 7. Struktur kode (tanpa dependency pihak ketiga)
+## 6. Langkah berikut yang disarankan
+Satu per satu, tunggu hasil uji manual §5: (1) perbaiki kontras Donut terang di Windows; (2) bila ada GPU NVIDIA di tangan, ukur profil `full` CUDA dan perbarui angka 7 GB; (3) pertimbangkan tanda tangan Authenticode/notarisasi hanya bila ada sertifikat.
+
+## 7. Menjalankan ulang
 ```
-Sources/DonutCore/
-  Runtime.swift       # Runtime.home / environment / find / python / ffmpeg / installCommand / freeBytes
-  Setup.swift         # EngineStatus, Setup.status, SetupRunner (filee, MatAnyone, venv, pip, model, doctor), EngineSetup (UI)
-  Jobs.swift          # Sidecar.locate (urutan §1), runner membawa Runtime.environment
-  (Contracts Donut Formats Compress Filee AppSettings ProcessRunner: sama seperti M4)
-Sources/PutaranFile/
-  SetupCLI.swift      # --doctor / --setup (Ctrl-C = batal bersih, exit 130)
-  PopoverView.swift   # SetupCard (hanya tampil bila ada yang kurang atau Setup berjalan)
-  main.swift          # perintah headless sebelum NSApplication
-Tests/DonutCoreTests/SetupTests.swift   # 11 tes: PATH Finder, home, status (layout palsu sparse), filee SHA256, MatAnyone, skrip
-scripts/bundle.sh  make-dmg.sh  install-quick-action.sh  pfdrive.swift
-.github/workflows/release.yml
-```
-
-## 8. Menjalankan ulang
-```
-swift build -c release && swift test                                  # 80 tes; yang butuh model/filee/ffmpeg dilewati bila tidak ada
-PUTARANFILE_E2E=1 PUTARANFILE_SWEEP=1 swift test                      # + model Remove BG asli + sweep 69 target
+swift build -c release && swift test                                   # macOS, 90 tes
 scripts/make-dmg.sh && hdiutil verify dist/PutaranFile-macOS-arm64.dmg
-PUTARANFILE_HOME=/tmp/pf-home .build/release/PutaranFile --doctor     # simulasi "Mac baru" (home kosong, tanpa fallback repo)
-PUTARANFILE_HOME=/tmp/pf-home .build/release/PutaranFile --setup      # pasang nyata ke home itu
-(cd tools/smart-rembg && .venv/bin/python -P -m pytest -q)            # butuh fixture lokal (lihat §1)
+dotnet test windows/PutaranFile.Windows.sln -c Release                 # Windows, 111 lulus + 1 dilewati
+PUTARANFILE_E2E=1 dotnet test windows/PutaranFile.Windows.sln -c Release --filter FullyQualifiedName~WindowsE2E   # unduhan nyata, butuh jaringan dan ±3,5 GB
+dotnet run --project windows/PutaranFile.App -c Release -- --selftest out-dir   # merender layar ke PNG
+git tag vX.Y.Z && git push origin vX.Y.Z                               # memicu .github/workflows/release.yml
 ```
-
-## 9. Persiapan Milestone 6 (Windows Port) — belum dimulai
-Yang bisa dipakai ulang apa adanya: kontrak NDJSON `smart-rembg` dan JSON `filee` (`docs/PLAN.md` §3), `tools/smart-rembg/` (Python), pembagian Side A/B dan tabel format (`docs/HANDOFF` M4 di riwayat git, `Formats.swift` sebagai sumber), aturan proses (satu proses anak per Job, batal = hentikan seluruh grup).
-Yang harus dirancang ulang untuk Windows: UI Donut/Popover (AppKit + Metal tidak ada), pengemudi drag global, `ProcessRunner` (Job Object menggantikan process group), Quick Action → menu konteks Explorer, lokasi runtime (`%LOCALAPPDATA%\PutaranFile`), wrapper `smart-rembg` (`.venv\Scripts\python.exe`), `requirements` terpisah (torch CUDA/CPU, bukan `mps`; `hevc_videotoolbox` hanya macOS, jadi preset video Windows perlu penyesuaian), build `filee` untuk Windows (rilis resmi `Filee-2.5.0-win-Portable.zip` ada, dengan `SHA256SUMS`), dan job `build-windows` di workflow.
-Catatan CI: runner `macos-15` memakai Swift 6.2.4; peringatan Node 20 dari `actions/checkout@v4` dan `upload-artifact@v4` hanya informasi.
-Keputusan yang saya butuhkan dari Anda sebelum M6: (1) tumpukan UI Windows (usulan: .NET 8 + WinUI 3 / WPF karena `filee` sendiri .NET, atau Swift-on-Windows bila ingin berbagi `DonutCore`), (2) apakah fitur video (MatAnyone, non-komersial) ikut di Windows, (3) target GPU (CUDA vs CPU-only untuk rilis pertama), (4) apakah rilis Windows ditandatangani (Authenticode) atau unsigned seperti macOS.
+`workflow_dispatch` membangun semuanya tanpa membuat rilis. Job `release` hanya bergantung pada `build-macos` dan `build-windows`; `windows-e2e` (±8 menit, jaringan) berjalan paralel dan tidak menahan rilis, jadi cek hasilnya sendiri sebelum menandai rilis stabil.

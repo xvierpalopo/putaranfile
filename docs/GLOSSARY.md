@@ -42,3 +42,5 @@ Satu istilah = satu arti. Nama kode, file, dan chat wajib memakai istilah ini.
 | **WebM Alpha** | Preset video `webm-alpha` (VP9 `yuva420p`, audio Opus, area `alpha == 0` hitam bersih): pengganti ringan HEVC Alpha di Windows. |
 | **Job Object** | Win32 Job Object dengan `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`: Cancel/Exit/crash mematikan seluruh pohon proses anak (python, ffmpeg, filee). Tipe C#: `JobObject`, dipakai `ProcessRunner`. |
 | **Kelola Penyimpanan** | Bagian Pengaturan: total ruang yang dipakai runtime (filee, model Foto, mesin Python, modul Video) dan tombol hapus Modul Video / Semua AI. Tipe: `Storage`. |
+| **Preview** | Label jujur untuk build Windows v0.2.0: lulus tes dan e2e di CI Windows (CPU, tanpa GPU), tetapi belum diuji manusia di PC sungguhan. Checklist uji manual: `docs/HANDOFF.md` §5. |
+| **windows-e2e** | Job CI dengan unduhan nyata (filee zip, pip, model) yang memasang `core` → `photo` → `full`, menjalankan foto dan video nyata, uji batal, dan mengukur disk tiap profil. Paralel dengan `release`, tidak menahannya. |
