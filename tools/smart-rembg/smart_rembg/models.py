@@ -19,6 +19,7 @@ FILES = {
 BIREFNET = MODELS / "BiRefNet-general.onnx"
 MATANYONE_DIR = MODELS / "matanyone"  # HF-format dir: InferenceCore() loads it via from_pretrained
 PHOTO_MODELS = ["BiRefNet-general.onnx"]
+PROFILES = {"core": [], "photo": PHOTO_MODELS, "full": list(FILES)}  # what `setup --profile` downloads (core = no AI at all)
 
 
 def missing(names=FILES) -> list[str]:
@@ -28,7 +29,7 @@ def missing(names=FILES) -> list[str]:
 def download(name: str, progress) -> None:
     url, size = FILES[name]
     final = MODELS / name
-    final.parent.mkdir(parents=True, exist_ok=True)
+    final.parent.mkdir(parents=True, exist_ok=True)  # `.part` is renamed on success, so no temp file outlives a finished download
     tmp = final.with_name(final.name + ".part")
     have = tmp.stat().st_size if tmp.exists() else 0
     req = urllib.request.Request(url, headers={"Range": f"bytes={have}-"} if have else {})

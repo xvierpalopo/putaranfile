@@ -1,6 +1,7 @@
 """NDJSON events + the registry that makes cancel clean (children killed, partial files removed)."""
 import json
 import os
+import signal
 import subprocess
 import sys
 
@@ -74,3 +75,13 @@ def cleanup() -> None:
         except FileNotFoundError:
             pass
     PARTIALS.clear()
+
+
+def cancel_signal_names(platform: str = sys.platform) -> tuple[str, ...]:
+    """What means "cancel" on this OS. Windows has no SIGHUP; Ctrl+Break arrives as SIGBREAK. (The Windows app itself ends a
+    job by closing its Job Object, which kills the whole tree: the next run's `sweep` removes any `.partial` that leaves.)"""
+    return ("SIGINT", "SIGTERM", "SIGBREAK") if platform == "win32" else ("SIGINT", "SIGTERM", "SIGHUP")
+
+
+def cancel_signals() -> list:
+    return [getattr(signal, n) for n in cancel_signal_names()]

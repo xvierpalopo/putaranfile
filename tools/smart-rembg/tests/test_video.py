@@ -105,3 +105,25 @@ def test_video_both_formats(clip, cutout):
     # audio intact: same decoded samples as the source in both outputs
     src = _audio_md5(clip)
     assert _audio_md5(prores) == src and _audio_md5(hevc) == src
+
+
+def test_webm_alpha(clip):
+    """The lightweight transparent preset of Windows (VP9 + alpha plane, Opus audio): real alpha, black under alpha==0."""
+    code, ev, err = run_cli("video", clip, "-o", OUT / "webm_test", "--format", "webm-alpha")
+    assert code == 0, err
+    webm = ev[-1]["outputs"][0]
+    assert webm.endswith("_webm_alpha.webm") and len(ev[-1]["outputs"]) == 1
+    streams = ffprobe(webm)
+    v = streams[0]
+    assert v["codec_name"] == "vp9" and v["tags"].get("alpha_mode") == "1" and (v["width"], v["height"]) == (1280, 720)
+    assert streams[1]["codec_name"] == "opus"  # AAC is not allowed in WebM: re-encoded
+
+    # ffmpeg's native VP9 decoder ignores the alpha plane; libvpx's reads it
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-c:v", "libvpx-vp9", "-ss", "1.5", "-i", webm, "-frames:v", "1",
+                          "-f", "rawvideo", "-pix_fmt", "rgba", "-"], capture_output=True, check=True).stdout
+    rgba = np.frombuffer(raw, np.uint8).reshape(720, 1280, 4)
+    a = rgba[..., 3]
+    assert a[:40, :40].max() < 10 and a.max() == 255
+    clear = cv2.erode((a == 0).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_RECT, (17, 17))).astype(bool)
+    assert clear.sum() > 100_000
+    assert rgba[clear][:, :3].max() <= 24, rgba[clear][:, :3].max(0)  # clean black, no source background under the hole

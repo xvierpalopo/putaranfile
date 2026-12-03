@@ -16,7 +16,7 @@ from fractions import Fraction
 import cv2
 import numpy as np
 
-from . import edge, models, runtime
+from . import edge, hardware, models, runtime
 from .photo import birefnet_alpha
 from .runtime import Fail, emit
 
@@ -24,14 +24,19 @@ FFMPEG = shutil.which("ffmpeg") or "/opt/homebrew/bin/ffmpeg"
 FFPROBE = shutil.which("ffprobe") or "/opt/homebrew/bin/ffprobe"
 N_WARMUP = 10  # MatAnyone's default: the first frame is replayed to settle its memory
 R = 10  # erode/dilate radius of the first-frame mask (MatAnyone's default)
-SUFFIX = {"prores4444": "prores4444.mov", "hevc-alpha": "hevc_alpha.mov", "mp4-greenscreen": "greenscreen.mp4"}  # `_<suffix>`
+SUFFIX = {"prores4444": "prores4444.mov", "hevc-alpha": "hevc_alpha.mov", "mp4-greenscreen": "greenscreen.mp4",
+          "webm-alpha": "webm_alpha.webm"}  # `_<suffix>`
 VIDEO_OPTS = {
     "prores4444": ["-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le", "-vendor", "apl0"],
     "hevc-alpha": ["-c:v", "hevc_videotoolbox", "-alpha_quality", "0.9", "-q:v", "65", "-pix_fmt", "bgra",
                    "-tag:v", "hvc1"],
+    # straight alpha in a real alpha plane; the decontaminated frames are black wherever alpha == 0
+    "webm-alpha": ["-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", "0", "-crf", "24", "-auto-alt-ref", "0",
+                   "-row-mt", "1", "-deadline", "good", "-cpu-used", "3"],
 }
 AUDIO_COPY = {"aac", "alac", "mp3", "ac3", "pcm_s16le", "pcm_s24le"}  # legal in .mov, so kept bit-exact
 AUDIO_COPY_MP4 = {"aac", "mp3", "ac3"}  # PCM/ALAC do not belong in .mp4: those are re-encoded to AAC
+AUDIO_COPY_WEBM = {"opus", "vorbis"}  # anything else becomes Opus
 GREEN = np.array([0, 255, 0], np.uint16)  # chroma-key background of the mp4-greenscreen preset
 
 
@@ -91,12 +96,10 @@ def over_green(rgb: np.ndarray, alpha: np.ndarray) -> bytes:
     return np.dstack([out.astype(np.uint8), np.full(alpha.shape, 255, np.uint8)]).tobytes()
 
 
-def _h264_opts() -> list[str]:
-    """libx264 when this ffmpeg has it (best edges for chroma keying), else Apple's hardware encoder."""
-    enc = subprocess.run([FFMPEG, "-hide_banner", "-encoders"], capture_output=True, text=True).stdout
-    if " libx264 " in enc:
-        return ["-c:v", "libx264", "-preset", "medium", "-crf", "16", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
-    return ["-c:v", "h264_videotoolbox", "-q:v", "75", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
+def _h264_opts(device: str = "auto") -> list[str]:
+    """NVENC / AMF / QSV when this GPU has it and ffmpeg can really use it, else libx264 (best edges for chroma keying), else
+    Apple's hardware encoder."""
+    return hardware.h264_options(hardware.pick_h264(hardware.detect(device), FFMPEG))
 
 
 def pack(rgb: np.ndarray, alpha: np.ndarray, premultiply: bool) -> bytes:
@@ -106,25 +109,31 @@ def pack(rgb: np.ndarray, alpha: np.ndarray, premultiply: bool) -> bytes:
     return np.dstack([rgb, alpha]).tobytes()
 
 
-def _start_encoder(kind, w, h, fps, src, acodec, final):
-    mp4 = kind == "mp4-greenscreen"
-    audio = ["-c:a", "copy"] if acodec in (AUDIO_COPY_MP4 if mp4 else AUDIO_COPY) else ["-c:a", "aac", "-b:a", "256k"]
+def _start_encoder(kind, w, h, fps, src, acodec, final, device="auto"):
+    container = {"mp4-greenscreen": "mp4", "webm-alpha": "webm"}.get(kind, "mov")
+    copy = {"mp4": AUDIO_COPY_MP4, "webm": AUDIO_COPY_WEBM, "mov": AUDIO_COPY}[container]
+    audio = ["-c:a", "copy"] if acodec in copy else ["-c:a", "libopus", "-b:a", "160k"] if container == "webm" \
+        else ["-c:a", "aac", "-b:a", "256k"]
     tmp = runtime.partial(final)
     cmd = [FFMPEG, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{w}x{h}",
            "-framerate", str(fps), "-i", "pipe:0", "-i", src, "-map", "0:v", "-map", "1:a?",
-           *(_h264_opts() if mp4 else VIDEO_OPTS[kind]), *audio, "-f", "mp4" if mp4 else "mov", tmp]
+           *(_h264_opts(device) if kind == "mp4-greenscreen" else VIDEO_OPTS[kind]), *audio, "-f", container, tmp]
     return runtime.spawn(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE), tmp, final
 
 
-def _matanyone():
+def _matanyone(device: str = "auto"):
     sys.path.insert(0, str(models.VENDOR))
+    import torch
     from matanyone.inference.inference_core import InferenceCore
     from matanyone.utils.device import get_default_device
 
-    return InferenceCore(str(models.MATANYONE_DIR)), get_default_device()  # str -> MatAnyone.from_pretrained(dir)
+    dev = torch.device("cpu") if hardware.detect(device)["video"] == "cpu" else get_default_device()
+    return InferenceCore(str(models.MATANYONE_DIR), device=dev), dev  # str -> MatAnyone.from_pretrained(dir)
 
 
-def run(inp: str, stem: str, formats: list[str], max_size: int, edge_mode: str = "standar") -> list[str]:
+def run(inp: str, stem: str, formats: list[str], max_size: int, edge_mode: str = "standar", device: str = "auto") -> list[str]:
+    if hardware.detect(device)["video"] == "cpu":  # vendor/MatAnyone's autocast helper asks torch.cuda itself: hide the GPU
+        os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
     import torch
 
     W, H, fps, total, acodec = probe(inp)
@@ -139,11 +148,11 @@ def run(inp: str, stem: str, formats: list[str], max_size: int, edge_mode: str =
     first = read()
     if first is None:
         raise Fail("E_INPUT", f"no decodable frames: {dec.stderr.read().decode(errors='replace')}", 2)
-    mask0 = (birefnet_alpha(first) > 0.5).astype(np.uint8) * 255
+    mask0 = (birefnet_alpha(first, device) > 0.5).astype(np.uint8) * 255
     gc.collect()  # drop the 1 GB ONNX session before the torch model loads
     emit("progress", stage="mask", pct=5)
 
-    proc, dev = _matanyone()
+    proc, dev = _matanyone(device)
     from matanyone.utils.inference_utils import gen_dilate, gen_erosion
 
     w2, h2 = W, H
@@ -160,7 +169,7 @@ def run(inp: str, stem: str, formats: list[str], max_size: int, edge_mode: str =
     mask_t = torch.from_numpy(m).float().to(dev)
     emit("progress", stage="matting", pct=10)
 
-    encs = [_start_encoder(k, W, H, fps, inp, acodec, f"{stem}_{SUFFIX[k]}") for k in formats]
+    encs = [_start_encoder(k, W, H, fps, inp, acodec, f"{stem}_{SUFFIX[k]}", device) for k in formats]
     written = 0
 
     def put(out_prob, frame):
