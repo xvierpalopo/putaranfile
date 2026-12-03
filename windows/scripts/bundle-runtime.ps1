@@ -60,12 +60,12 @@ if (-not ((Test-Path "$Out\bin\ffmpeg.exe") -and (Test-Path "$Out\bin\ffprobe.ex
 Write-Host '== filee'
 $zip = [IO.Compression.ZipFile]::OpenRead((Fetch $FileeUrl $FileeSha))
 try {
-  $root = [IO.Path]::GetFullPath("$Out\filee") + [IO.Path]::DirectorySeparatorChar
+  $fileeRoot = [IO.Path]::GetFullPath("$Out\filee") + [IO.Path]::DirectorySeparatorChar  # (not $root: PowerShell variables are case-insensitive and $Root is the repository)
   foreach ($e in $zip.Entries) {
     # never the Explorer-menu package or debug symbols, and nothing that would land outside the folder
     if ($e.FullName.EndsWith('/') -or $e.Name.EndsWith('.msix') -or $e.Name.EndsWith('.pdb')) { continue }
     $dest = [IO.Path]::GetFullPath((Join-Path "$Out\filee" $e.FullName))
-    if (-not $dest.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) { throw 'unsafe path in the filee archive' }
+    if (-not $dest.StartsWith($fileeRoot, [StringComparison]::OrdinalIgnoreCase)) { throw 'unsafe path in the filee archive' }
     New-Item -ItemType Directory -Force (Split-Path $dest) | Out-Null
     [IO.Compression.ZipFileExtensions]::ExtractToFile($e, $dest, $true)
   }
