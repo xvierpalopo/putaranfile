@@ -3,9 +3,10 @@
 # Usage: scripts/bundle.sh [<output.app>]      default output: dist/PutaranFile.app
 # PUTARANFILE_VERSION (default 0.1.0) and PUTARANFILE_BUILD (default 1) set the version shown in Finder.
 #
-# The app is portable: it carries only the small Python scripts (Contents/Resources/smart-rembg). The ~2 GB of runtime
-# (filee, Python venv, AI models) is installed on the user's Mac by First-Run Setup into ~/Library/Application Support/PutaranFile.
-# No path of the build machine is written into the bundle.
+# The app is portable and, when PUTARANFILE_BUNDLED_DIR points at a folder made by scripts/bundle-runtime.sh, self-sufficient: that folder
+# (filee, static ffmpeg, Python 3.12 + packages, BiRefNet, and for the full variant PyTorch + MatAnyone) becomes Contents/Resources/bundled.
+# Without it the app carries only the small Python scripts (Contents/Resources/smart-rembg) and First-Run Setup downloads the rest into
+# ~/Library/Application Support/PutaranFile (a developer build). No path of the build machine is written into the bundle.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION="${PUTARANFILE_VERSION:-0.1.0}"
@@ -20,12 +21,21 @@ swift build -c release
 BIN="$(swift build -c release --show-bin-path)/PutaranFile"
 
 [ -d "$APP" ] && rm -r "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/smart-rembg"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/PutaranFile"
-# sidecar scripts only (no .venv, models, vendor, out, caches)
-cp "$SRC/smart-rembg" "$SRC/requirements.photo.lock.txt" "$SRC/requirements.video.lock.txt" "$APP/Contents/Resources/smart-rembg/"
-cp -R "$SRC/smart_rembg" "$APP/Contents/Resources/smart-rembg/smart_rembg"
-find "$APP/Contents/Resources/smart-rembg" \( -name __pycache__ -o -name '*.pyc' \) -prune -exec rm -rf {} +
+if [ -n "${PUTARANFILE_BUNDLED_DIR:-}" ]; then
+  [ -f "$PUTARANFILE_BUNDLED_DIR/manifest.json" ] || { echo "not a bundled runtime: $PUTARANFILE_BUNDLED_DIR" >&2; exit 1; }
+  # the scripts are already inside it (smart-rembg/); ditto keeps symlinks and modes, and leaves quarantine/extended attributes behind
+  ditto --norsrc --noextattr --noqtn "$PUTARANFILE_BUNDLED_DIR" "$APP/Contents/Resources/bundled"
+  # Filee.app is a nested bundle: sign it on its own so the seal of the outer app accepts it
+  codesign --force --deep --sign - "$APP/Contents/Resources/bundled/filee/Filee.app"
+else
+  mkdir -p "$APP/Contents/Resources/smart-rembg"
+  # sidecar scripts only (no .venv, models, vendor, out, caches)
+  cp "$SRC/smart-rembg" "$SRC/requirements.photo.lock.txt" "$SRC/requirements.video.lock.txt" "$APP/Contents/Resources/smart-rembg/"
+  cp -R "$SRC/smart_rembg" "$APP/Contents/Resources/smart-rembg/smart_rembg"
+  find "$APP/Contents/Resources/smart-rembg" \( -name __pycache__ -o -name '*.pyc' \) -prune -exec rm -rf {} +
+fi
 for f in LICENSE THIRD-PARTY-NOTICES.md; do if [ -f "$ROOT/$f" ]; then cp "$ROOT/$f" "$APP/Contents/Resources/$f"; fi; done
 
 cat > "$APP/Contents/Info.plist" <<PLIST

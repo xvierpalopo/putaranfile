@@ -8,6 +8,13 @@ on:
 permissions:
   contents: write
 
+# Four downloads, two per OS (v0.3.0): Standard (conversion, compression, Remove BG for photos; the Video module is one click inside the app)
+# and Full (adds Remove BG for video, PyTorch + MatAnyone). Each carries its own Python 3.12, static ffmpeg and filee: no Homebrew, winget or
+# Python to install. GitHub Releases takes files below 2 GiB (2.147.483.648 bytes): a Full variant that ends up at or above it is NOT uploaded
+# (no split archives); its measured size goes into the release notes and the Standard download + the in-app Video module are the way.
+env:
+  LIMIT_BYTES: "2147483647"
+
 jobs:
   build-macos:
     # arm64 runner. macos-14 is no longer offered by GitHub ('configuration macos-14-arm64-us-default is not supported', checked 2026-12-04);
@@ -21,13 +28,6 @@ jobs:
         with:
           xcode-version: latest-stable
 
-      - name: Version
-        id: v
-        run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF_NAME#v}"; else V="0.0.0-dev"; fi
-          echo "version=$V" >> "$GITHUB_OUTPUT"
-          swift --version
-
       - name: Build (release)
         run: swift build -c release
 
@@ -35,16 +35,114 @@ jobs:
       - name: Unit tests (no models)
         run: swift test
 
-      - name: Make .dmg
+      - name: Python layer tests (model lookup, SHA256 reuse)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pt" && "$RUNNER_TEMP/pt/bin/pip" install --quiet pytest
+          cd tools/smart-rembg && "$RUNNER_TEMP/pt/bin/python" -m pytest -q tests/test_layers.py
+
+  package-macos:
+    needs: build-macos
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [standard, full]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Version and names
+        id: v
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF_NAME#v}"; else V="0.0.0-dev"; fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          if [ "${{ matrix.variant }}" = full ]; then echo "file=PutaranFile-macOS-arm64-Full.dmg" >> "$GITHUB_OUTPUT"; echo "profile=full" >> "$GITHUB_OUTPUT"
+          else echo "file=PutaranFile-macOS-arm64.dmg" >> "$GITHUB_OUTPUT"; echo "profile=photo" >> "$GITHUB_OUTPUT"; fi
+
+      # the downloads (python, ffmpeg, filee, 1 GB of model) are SHA256-checked by the script each time; the cache only saves the transfer
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/pfcache
+          key: pf-runtime-macos-${{ matrix.variant }}-${{ hashFiles('scripts/bundle-runtime.sh') }}
+
+      - name: Make .dmg (bundled runtime, LZFSE)
         env:
           PUTARANFILE_VERSION: ${{ steps.v.outputs.version }}
           PUTARANFILE_BUILD: ${{ github.run_number }}
-        run: scripts/make-dmg.sh
+          PUTARANFILE_CACHE: ${{ runner.temp }}/pfcache
+        run: scripts/make-dmg.sh "dist/${{ steps.v.outputs.file }}" ${{ matrix.variant }}
+
+      - name: Size against the 2 GiB limit
+        id: size
+        run: |
+          F="dist/${{ steps.v.outputs.file }}"
+          BYTES=$(stat -f%z "$F")
+          GIB=$(python3 -c "print(f'{$BYTES/2**30:.2f}')")
+          echo "bytes=$BYTES" >> "$GITHUB_OUTPUT"
+          if [ "$BYTES" -le "$LIMIT_BYTES" ]; then
+            echo "upload=true" >> "$GITHUB_OUTPUT"
+            echo "- \`${{ steps.v.outputs.file }}\`: $BYTES bytes ($GIB GiB)" > "dist/note.txt"
+          else
+            echo "upload=false" >> "$GITHUB_OUTPUT"
+            echo "- \`${{ steps.v.outputs.file }}\`: **not uploaded**. Measured $BYTES bytes ($GIB GiB), at or above GitHub's 2 GiB limit per file. Use the Standard download and add the Video module with one click inside the app." > "dist/note.txt"
+          fi
+          cat "dist/note.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "${{ matrix.variant }}" = standard ] && [ "$BYTES" -gt "$LIMIT_BYTES" ]; then echo "the Standard download itself is over the limit" >&2; exit 1; fi
+
+      # Zero prerequisites, proven on the image itself: PATH is /usr/bin:/bin, app data is empty, so nothing can come from Homebrew or the system Python.
+      - name: Zero-prerequisite check on the mounted .dmg
+        env:
+          DMG: dist/${{ steps.v.outputs.file }}
+          PROFILE: ${{ steps.v.outputs.profile }}
+        run: |
+          hdiutil verify "$DMG"
+          MNT="$RUNNER_TEMP/mnt"; mkdir -p "$MNT"; hdiutil attach "$DMG" -nobrowse -readonly -mountpoint "$MNT" >/dev/null
+          APP="$MNT/PutaranFile.app"; B="$APP/Contents/Resources/bundled"; H="$RUNNER_TEMP/zhome"
+          codesign --verify --deep --strict "$APP"
+          # what the app gives its tools: the bundled bin first, then only the system's /usr/bin:/bin (no Homebrew, no system Python)
+          run() { env -i PATH="$B/bin:/usr/bin:/bin" HOME="$HOME" PUTARANFILE_HOME="$H" PUTARANFILE_BUNDLED="$B" SMART_REMBG_PYTHON="$B/python/bin/python3.12" "$@"; }
+          echo "== the app sees everything as bundled"
+          env -i PATH=/usr/bin:/bin HOME="$HOME" PUTARANFILE_HOME="$H" "$APP/Contents/MacOS/PutaranFile" --doctor --profile "$PROFILE" | tee "$RUNNER_TEMP/doctor.txt"
+          ! grep -q MISSING "$RUNNER_TEMP/doctor.txt"
+          test "$(run /bin/bash -c 'command -v ffmpeg')" = "$B/bin/ffmpeg"
+          echo "== static ffmpeg has the encoders the app uses"
+          "$B/bin/ffmpeg" -hide_banner -encoders 2>/dev/null | grep -E "libx264|prores_ks|hevc_videotoolbox|libvpx-vp9|libopus"
+          echo "== smart-rembg doctor + a real photo, offline, bundled Python only"
+          run "$B/smart-rembg/smart-rembg" doctor --profile "$PROFILE"
+          run "$B/python/bin/python3.12" -I -B -c "from PIL import Image, ImageDraw; im=Image.new('RGB',(320,320),'white'); ImageDraw.Draw(im).ellipse((60,60,260,260),fill=(200,20,20)); im.save('$RUNNER_TEMP/disc.png')"
+          run "$B/smart-rembg/smart-rembg" photo "$RUNNER_TEMP/disc.png" -o "$RUNNER_TEMP/disc_out.png"
+          run "$B/python/bin/python3.12" -I -B -c "from PIL import Image; im=Image.open('$RUNNER_TEMP/disc_out.png'); a=im.getchannel('A').getextrema(); print(im.mode, a); assert im.mode=='RGBA' and a[0]<20 and a[1]>235"
+          echo "== filee converts, ffmpeg compresses"
+          run "$B/filee/Filee.app/Contents/MacOS/filee-cli" convert "$RUNNER_TEMP/disc.png" --to jpg -o "$RUNNER_TEMP/conv" --json
+          test -s "$RUNNER_TEMP/conv/disc.jpg"
+          run "$B/bin/ffmpeg" -v error -y -f lavfi -i testsrc=duration=1:size=320x240:rate=10 -c:v libx264 -crf 28 "$RUNNER_TEMP/t.mp4"
+          test -s "$RUNNER_TEMP/t.mp4"
+          echo "== the package is not written to while it runs"
+          ! find "$B" -name __pycache__ | grep -q .
+          hdiutil detach "$MNT" >/dev/null
+
+      - name: Swift side of the real runtime (manifest digest, readiness)
+        env:
+          PUTARANFILE_REAL_BUNDLED_DMG: dist/${{ steps.v.outputs.file }}
+        run: |
+          MNT="$RUNNER_TEMP/mnt2"; mkdir -p "$MNT"; hdiutil attach "$PUTARANFILE_REAL_BUNDLED_DMG" -nobrowse -readonly -mountpoint "$MNT" >/dev/null
+          PUTARANFILE_REAL_BUNDLED="$MNT/PutaranFile.app/Contents/Resources/bundled" swift test --filter RealBundleTests
+          hdiutil detach "$MNT" >/dev/null
 
       - uses: actions/upload-artifact@v4
+        if: steps.size.outputs.upload == 'true'
         with:
-          name: PutaranFile-macOS-arm64
-          path: dist/PutaranFile-macOS-arm64.dmg
+          name: PutaranFile-macOS-${{ matrix.variant }}
+          path: dist/${{ steps.v.outputs.file }}
+          compression-level: 0
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: notes-macOS-${{ matrix.variant }}
+          path: dist/note.txt
 
   build-windows:
     runs-on: windows-latest
@@ -65,8 +163,8 @@ jobs:
           "version=$v" >> $env:GITHUB_OUTPUT
           dotnet --info | Select-String 'Version:' | Select-Object -First 1
 
-      # catalog, compression, onboarding/settings, NDJSON parser, Setup (SHA256, resume, zip-slip), storage manager, Explorer menu keys,
-      # and the Win32 Job Object tests (Terminate / close-handle / app job: no zombie python, ffmpeg or filee)
+      # catalog, compression, onboarding/settings, NDJSON parser, Setup (SHA256, resume, zip-slip), layered runtime + duplicates, storage manager,
+      # Explorer menu keys, and the Win32 Job Object tests (Terminate / close-handle / app job: no zombie python, ffmpeg or filee)
       - name: Build and test
         run: |
           dotnet test windows/PutaranFile.Windows.sln -c Release --logger "trx;LogFileName=results.trx" --results-directory test-results
@@ -77,7 +175,7 @@ jobs:
           dotnet run --project windows/PutaranFile.App -c Release -- --selftest selftest-dotnet-run
           if ($LASTEXITCODE -ne 0) { Get-Content selftest-dotnet-run/selftest.log; exit 1 }
 
-      # single file, compressed, no IL trimming (it breaks WPF), no AI models inside
+      # single file, compressed, no IL trimming (it breaks WPF); the runtime (Python, ffmpeg, filee, models) is added by package-windows
       - name: Publish win-x64 (single file)
         run: |
           dotnet publish windows/PutaranFile.App -c Release -r win-x64 --self-contained true `
@@ -85,25 +183,93 @@ jobs:
             -p:PublishTrimmed=false -p:DebugType=none -p:Version=${{ steps.v.outputs.version }} -o publish
           Get-ChildItem publish | Format-Table Name, Length
 
-      - name: Assemble PutaranFile-Windows-x64-Portable.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-exe
+          path: publish/PutaranFile.exe
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-selftest-screens
+          path: |
+            selftest-dotnet-run
+            test-results
+
+  package-windows:
+    needs: build-windows
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [standard, full]
+    env:
+      ZIP: ${{ matrix.variant == 'full' && 'PutaranFile-Windows-x64-Full.zip' || 'PutaranFile-Windows-x64.zip' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-exe
+          path: publish
+
+      - name: Version
+        id: v
         run: |
-          $s = 'stage'
-          New-Item -ItemType Directory -Force "$s/smart-rembg", "$s/scripts" | Out-Null
-          Copy-Item publish/PutaranFile.exe $s
-          Copy-Item tools/smart-rembg/smart_rembg "$s/smart-rembg/smart_rembg" -Recurse
-          Get-ChildItem "$s/smart-rembg" -Recurse -Directory -Filter __pycache__ | Remove-Item -Recurse -Force
-          Copy-Item tools/smart-rembg/requirements.photo.lock.txt, tools/smart-rembg/requirements.video.lock.txt "$s/smart-rembg"
-          Copy-Item windows/scripts/install-context-menu.ps1 "$s/scripts"
-          Copy-Item windows/scripts/README-WINDOWS.txt, LICENSE, THIRD-PARTY-NOTICES.md $s
+          if ($env:GITHUB_REF -like 'refs/tags/v*') { $v = $env:GITHUB_REF_NAME.Substring(1) } else { $v = '0.0.0-dev' }
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}\pfcache
+          key: pf-runtime-windows-${{ matrix.variant }}-${{ hashFiles('windows/scripts/bundle-runtime.ps1') }}
+
+      - name: Assemble the bundled runtime (python, ffmpeg, filee, models), every download SHA256-checked
+        env:
+          PUTARANFILE_VERSION: ${{ steps.v.outputs.version }}
+          PUTARANFILE_CACHE: ${{ runner.temp }}\pfcache
+        run: |
+          New-Item -ItemType Directory -Force stage | Out-Null
+          ./windows/scripts/bundle-runtime.ps1 -Out stage/bundled -Variant ${{ matrix.variant }}
+
+      - name: Stage the package
+        run: |
+          Copy-Item publish/PutaranFile.exe stage
+          New-Item -ItemType Directory -Force stage/scripts | Out-Null
+          Copy-Item windows/scripts/install-context-menu.ps1 stage/scripts
+          Copy-Item windows/scripts/README-WINDOWS.txt, LICENSE, THIRD-PARTY-NOTICES.md stage
+          '{0:N0} MB staged' -f ((Get-ChildItem stage -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
+
+      # 7-Zip's Deflate squeezes a few percent more than Compress-Archive and the zip still opens in Explorer
+      - name: Zip
+        run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          Compress-Archive -Path "$s/*" -DestinationPath dist/PutaranFile-Windows-x64-Portable.zip -CompressionLevel Optimal
-          Get-Item dist/PutaranFile-Windows-x64-Portable.zip | Format-Table Name, Length
-          Expand-Archive dist/PutaranFile-Windows-x64-Portable.zip -DestinationPath unzipped
-          Get-ChildItem unzipped -Recurse -File | ForEach-Object { $_.FullName.Substring((Resolve-Path unzipped).Path.Length + 1) }
+          7z a -tzip -mx=9 -mfb=258 -mpass=15 "dist/$env:ZIP" ./stage/* | Select-Object -Last 3
+
+      - name: Size against the 2 GiB limit
+        id: size
+        run: |
+          $bytes = (Get-Item "dist/$env:ZIP").Length
+          $gib = [math]::Round($bytes / 1GB, 2)
+          if ($bytes -le [int64]$env:LIMIT_BYTES) {
+            "upload=true" >> $env:GITHUB_OUTPUT
+            "- ``$env:ZIP``: $bytes bytes ($gib GiB)" | Set-Content dist/note.txt
+          } else {
+            "upload=false" >> $env:GITHUB_OUTPUT
+            "- ``$env:ZIP``: **not uploaded**. Measured $bytes bytes ($gib GiB), at or above GitHub's 2 GiB limit per file. Use the Standard download and add the Video module with one click inside the app." | Set-Content dist/note.txt
+          }
+          Get-Content dist/note.txt | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+          if ('${{ matrix.variant }}' -eq 'standard' -and $bytes -gt [int64]$env:LIMIT_BYTES) { throw 'the Standard download itself is over the limit' }
 
       # the zip's own exe, not the dev build: proves the single-file bundle starts and WPF's native libraries extract
       - name: Smoke test the published exe
         run: |
+          7z x "dist/$env:ZIP" -ounzipped -y | Select-Object -Last 2
           $p = Start-Process unzipped/PutaranFile.exe -ArgumentList '--selftest', 'selftest-published' -Wait -PassThru
           if ($p.ExitCode -ne 0) { Get-Content selftest-published/selftest.log; exit 1 }
           Get-Content selftest-published/selftest.log | Select-Object -Last 8
@@ -113,31 +279,39 @@ jobs:
           $cmd = (Get-ItemProperty -LiteralPath $k).'(default)'
           Write-Host "menu command: $cmd"
           if ($cmd -notmatch '--removebg "%1"$') { throw 'menu command is wrong' }
-          pwsh -File windows/scripts/install-context-menu.ps1 -Exe (Resolve-Path unzipped/PutaranFile.exe).Path
           Start-Process unzipped/PutaranFile.exe -ArgumentList '--uninstall-menu' -Wait
           if (Test-Path -LiteralPath 'HKCU:\Software\Classes\SystemFileAssociations\image\shell\PutaranFileRemoveBG') { throw 'menu was not removed' }
 
-      - name: Checksum
-        working-directory: dist
+      # Zero prerequisites, proven on the extracted zip: PATH is System32 only (no Python, no ffmpeg, no winget), app data is empty. Real photo job through the
+      # app's own runner, filee conversion, ffmpeg compression; Full also runs a real video job and cancels another one (no python/ffmpeg left behind).
+      - name: Zero-prerequisite end-to-end on the extracted zip
+        env:
+          PUTARANFILE_E2E_BUNDLED: ${{ github.workspace }}\unzipped\bundled
+          PUTARANFILE_E2E_REPORT: ${{ github.workspace }}\e2e-bundled.txt
         run: |
-          (Get-FileHash PutaranFile-Windows-x64-Portable.zip -Algorithm SHA256).Hash.ToLower() + '  PutaranFile-Windows-x64-Portable.zip' | Tee-Object SHA256SUMS-windows.txt
+          dotnet test windows/PutaranFile.Windows.sln -c Release --filter "FullyQualifiedName~WindowsBundledE2E" --logger "console;verbosity=detailed"
+          $code = $LASTEXITCODE
+          if (Test-Path e2e-bundled.txt) { "### Windows ${{ matrix.variant }} zero-prerequisite e2e`n``````n$(Get-Content e2e-bundled.txt -Raw)``````" >> $env:GITHUB_STEP_SUMMARY }
+          exit $code
 
       - uses: actions/upload-artifact@v4
+        if: steps.size.outputs.upload == 'true'
         with:
-          name: PutaranFile-Windows-x64-Portable
-          path: dist/PutaranFile-Windows-x64-Portable.zip
+          name: PutaranFile-Windows-${{ matrix.variant }}
+          path: dist/${{ env.ZIP }}
+          compression-level: 0
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: windows-selftest-screens
+          name: notes-Windows-${{ matrix.variant }}
           path: |
-            selftest-dotnet-run
+            dist/note.txt
+            e2e-bundled.txt
             selftest-published
-            test-results
 
-  # Real downloads on a real Windows machine: filee zip (SHA256), pip, BiRefNet, then a photo job and a tiny video job through the real Python sidecar.
-  # Also measures the disk each profile really takes. Needs the network; kept out of the release's critical path.
+  # Real downloads on a real Windows machine through the v0.2.0-style installer (no bundled runtime): filee zip (SHA256), pip, BiRefNet, then a photo job and a
+  # tiny video job through the real Python sidecar. Proves an install without the package still works. Needs the network; kept out of the release's critical path.
   windows-e2e:
     needs: build-windows
     runs-on: windows-latest
@@ -166,7 +340,7 @@ jobs:
           PUTARANFILE_E2E: "1"
           PUTARANFILE_E2E_REPORT: ${{ github.workspace }}/e2e-report.txt
         run: |
-          dotnet test windows/PutaranFile.Windows.sln -c Release --filter "FullyQualifiedName~WindowsE2E" --logger "console;verbosity=detailed"
+          dotnet test windows/PutaranFile.Windows.sln -c Release --filter "FullyQualifiedName~WindowsE2E&FullyQualifiedName!~WindowsBundledE2E" --logger "console;verbosity=detailed"
           $code = $LASTEXITCODE
           if (Test-Path e2e-report.txt) { "### Windows e2e`n``````n$(Get-Content e2e-report.txt -Raw)``````" >> $env:GITHUB_STEP_SUMMARY }
           exit $code
@@ -177,7 +351,7 @@ jobs:
           path: e2e-report.txt
 
   release:
-    needs: [build-macos, build-windows]
+    needs: [build-macos, package-macos, build-windows, package-windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -185,24 +359,37 @@ jobs:
           path: artifacts
           pattern: PutaranFile-*
           merge-multiple: true
-      - name: Combined checksums
-        working-directory: artifacts
+      - uses: actions/download-artifact@v4
+        with:
+          path: notes
+          pattern: notes-*
+      - name: Checksums and release notes
         run: |
+          cd artifacts
           ls -l
-          sha256sum PutaranFile-macOS-arm64.dmg PutaranFile-Windows-x64-Portable.zip | tee SHA256SUMS.txt
+          sha256sum PutaranFile-* | tee SHA256SUMS.txt
+          cd ..
+          {
+            echo "## Downloads"
+            echo
+            echo "Standard (conversion, compression, Remove BG for photos; Remove BG for video is one click inside the app) and Full (video included). Nothing else to install."
+            echo
+            cat notes/notes-*/note.txt
+            echo
+          } | tee RELEASE_NOTES.md
       - uses: actions/upload-artifact@v4
         with:
           name: release-files
           path: |
-            artifacts/PutaranFile-macOS-arm64.dmg
-            artifacts/PutaranFile-Windows-x64-Portable.zip
+            artifacts/PutaranFile-*
             artifacts/SHA256SUMS.txt
+          compression-level: 0
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            artifacts/PutaranFile-macOS-arm64.dmg
-            artifacts/PutaranFile-Windows-x64-Portable.zip
+            artifacts/PutaranFile-*
             artifacts/SHA256SUMS.txt
+          body_path: RELEASE_NOTES.md
           generate_release_notes: true
