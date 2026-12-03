@@ -11,9 +11,9 @@
 
 ## Fitur
 
-- **Liquid Glass Donut** — muncul di kursor saat ⌥ + seret file. Kaca bening berbasis Metal, satu langkah: lepas di irisan, selesai.
+- **Liquid Glass Donut** — muncul di kursor saat ⌥ + seret file ke irisan lingkarannya duar selesai.
 - **Format kontekstual pintar** — irisan menyesuaikan jenis file (foto, video, PDF, dokumen, tabel, audio, arsip). Format yang sering Anda pilih naik ke sisi depan; Tab atau scroll membalik ke sisi lain.
-- **Kompres 3 tingkat** (Ringan / Seimbang / Kuat) untuk foto, video, audio, dan PDF. Tidak pernah menimpa file asli dan tidak pernah membuat file yang lebih besar.
+- **Kompres 3 tingkat** (Ringan / Seimbang / Kuat) untuk foto, video, audio, dan PDF.
 - **Remove BG foto & video, offline** — BiRefNet + dekontaminasi warna, tepi bersih tanpa halo putih. Video keluar sebagai HEVC Alpha, ProRes 4444, atau MP4 green screen.
 - **Merge PDF, Kompres ZIP, Extract arsip, 720p.**
 - **0,0% CPU saat diam** — tidak ada daemon; proses AI hanya hidup selama pekerjaan berjalan, dan batal berarti berhenti seketika.
