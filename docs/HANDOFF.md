@@ -28,7 +28,7 @@ Algoritma matting (`photo.py`, `video.py`) dan seluruh kode Python tidak disentu
 
 ## 3. Rilis dan repo
 ```
-git tag v0.1.0 && git push origin v0.1.0     # memicu .github/workflows/release.yml (macos-14)
+git tag v0.1.0 && git push origin v0.1.0     # memicu .github/workflows/release.yml (macos-15)
 ```
 Workflow (`macos-15`, bukan `macos-14` seperti di rencana awal: GitHub menjawab "configuration 'macos-14-arm64-us-default' is not supported" pada 2026-12-04; app tetap menargetkan macOS 14+): `swift build -c release` → `swift test` (tes yang butuh model/filee/ffmpeg melewati dirinya sendiri) → `scripts/make-dmg.sh` → `SHA256SUMS.txt` → GitHub Release dengan `PutaranFile-macOS-arm64.dmg`. `workflow_dispatch` membangun dan mengunggah artefak tanpa membuat rilis. Versi app diambil dari nama tag. Tag memakai nomor `v0.1.0` karena ini rilis publik pertama (nomor 0.4.0 sebelumnya hanya label milestone internal).
 Tata letak untuk M6: `Package.swift`, `Sources/`, `Tests/` tetap di akar (macOS); folder **`windows/`** dicadangkan di akar dan belum ada. `.gitignore` mengecualikan `.build/ dist/ *.dmg tools/filee/ tools/smart-rembg/{.venv,models,vendor,out}/ gambar/ docs/m2..m4/` dan fixture uji.
