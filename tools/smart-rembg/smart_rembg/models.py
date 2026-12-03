@@ -130,6 +130,26 @@ def download(name: str, progress, env=None) -> None:
     os.replace(tmp, final)
 
 
+def ensure(names, progress, env=None, home: Path | None = None) -> None:
+    """Make every model in `names` present, never fetching what a layer already has: the copy that would be USED (the first layer holding the whole group at its
+    exact size) must also match the pinned SHA256. A bad copy in app data is replaced; a bad one in the app package cannot be (read-only): reinstall the app."""
+    for n in names:
+        group = [g for g in _group(n)]
+        have = locate(n, env)
+        if have is not None:
+            if all(sha256_of(have.parent / os.path.basename(g)) == SHA256[g] for g in group):
+                continue
+            if write_dir(env) not in have.parents and have.parent != write_dir(env) / os.path.dirname(n):
+                raise RuntimeError(f"{n}: the copy at {have} does not match the pinned SHA256; reinstall the app")
+            for g in group:
+                (write_dir(env) / g).unlink(missing_ok=True)  # a wrong file in app data: gone, fetched again below
+        if adopt_u2net(n, env, home):
+            continue
+        for g in group:
+            if locate(g, env) is None:
+                download(g, progress, env)
+
+
 BIREFNET = locate("BiRefNet-general.onnx") or write_dir() / "BiRefNet-general.onnx"
 MATANYONE_DIR = (locate("matanyone/model.safetensors") or write_dir() / "matanyone" / "model.safetensors").parent  # HF-format dir for from_pretrained
 MODELS = write_dir()

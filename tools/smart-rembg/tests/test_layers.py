@@ -47,15 +47,16 @@ def test_matanyone_files_must_sit_in_one_directory(tmp_path):
     assert models.missing(["matanyone/model.safetensors", "matanyone/config.json"], env) == []
 
 
-def test_setup_with_a_bundled_model_downloads_nothing(tmp_path):
+def test_setup_never_downloads_over_a_bundled_model_and_checks_its_sha256(tmp_path):
     scripts = tmp_path / "scripts"  # a copy of the package, so its own `models/` is empty like in a fresh app
     shutil.copytree(Path(models.__file__).parent, scripts / "smart_rembg", ignore=shutil.ignore_patterns("__pycache__"))
-    _file(tmp_path / "b")
+    _file(tmp_path / "b")  # the exact size but zeros: not the pinned model
     env = {"PATH": os.environ["PATH"], "PYTHONPATH": str(scripts), "PUTARANFILE_BUNDLED": str(tmp_path / "b"),
            "PUTARANFILE_HOME": str(tmp_path / "h"), "HOME": str(tmp_path / "nohome")}
-    r = subprocess.run([sys.executable, "-P", "-m", "smart_rembg", "setup", "--profile", "photo"], capture_output=True, text=True, env=env, timeout=60)
-    assert r.returncode == 0 and [json.loads(l)["event"] for l in r.stdout.splitlines()] == ["done"], r.stderr  # no progress event = no download
-    assert not (tmp_path / "h" / "smart-rembg").exists()
+    r = subprocess.run([sys.executable, "-P", "-m", "smart_rembg", "setup", "--profile", "photo"], capture_output=True, text=True, env=env, timeout=120)
+    events = [json.loads(l) for l in r.stdout.splitlines()]
+    assert r.returncode == 3 and [e["event"] for e in events] == ["error"] and events[0]["code"] == "E_MODEL_MISSING", r.stderr
+    assert not (tmp_path / "h" / "smart-rembg").exists()  # nothing downloaded over it, nothing written
 
 
 def _fake_model(monkeypatch, content: bytes):
@@ -92,3 +93,37 @@ def test_download_refuses_a_file_with_the_wrong_sha256(tmp_path, monkeypatch):
     except RuntimeError as e:
         assert "SHA256" in str(e)
     assert not (tmp_path / "m" / NAME).exists() and not (tmp_path / "m" / (NAME + ".part")).exists()
+
+
+def _serve(tmp_path, monkeypatch, content: bytes):
+    served = tmp_path / "served.bin"
+    served.write_bytes(content)
+    monkeypatch.setitem(models.FILES, NAME, (served.as_uri(), len(content)))
+    monkeypatch.setitem(models.SHA256, NAME, hashlib.sha256(content).hexdigest())
+
+
+def test_ensure_replaces_a_wrong_copy_in_app_data_but_keeps_a_verified_one(tmp_path, monkeypatch):
+    content = b"good model bytes" * 100
+    _serve(tmp_path, monkeypatch, content)
+    env = {"PUTARANFILE_HOME": str(tmp_path / "h")}
+    dst = tmp_path / "h" / "smart-rembg" / "models" / NAME
+    dst.parent.mkdir(parents=True)
+    dst.write_bytes(b"x" * len(content))  # exact size, other bytes: not the model
+    got = []
+    models.ensure([NAME], lambda n, p: got.append(p), env, tmp_path / "nohome")
+    assert dst.read_bytes() == content and got, "a copy with the right size but the wrong SHA256 is replaced"
+    got.clear()
+    models.ensure([NAME], lambda n, p: got.append(p), env, tmp_path / "nohome")
+    assert not got, "a verified copy is not fetched again"
+
+
+def test_ensure_never_downloads_over_a_bad_bundled_copy(tmp_path, monkeypatch):
+    content = b"good model bytes" * 100
+    _serve(tmp_path, monkeypatch, content)
+    env = {"PUTARANFILE_BUNDLED": str(tmp_path / "b"), "PUTARANFILE_HOME": str(tmp_path / "h")}
+    bad = tmp_path / "b" / "smart-rembg" / "models" / NAME
+    bad.parent.mkdir(parents=True)
+    bad.write_bytes(b"y" * len(content))
+    with pytest.raises(RuntimeError, match="reinstall the app"):
+        models.ensure([NAME], lambda *_: None, env, tmp_path / "nohome")
+    assert bad.read_bytes() == b"y" * len(content) and not (tmp_path / "h").exists()

@@ -126,7 +126,8 @@ public enum Setup {
         let st = status(env: env, profile: profile)
         var n: Int64 = st.ok(.filee) ? 0 : 143_000_000
         if profile.needsPython {
-            if !st.ok(.engine) { n += profile == .full ? 1_350_000_000 : 400_000_000 }
+            // measured: the Video module on top of the app package's Python is 419 MiB (video-site) + 145 MB (MatAnyone); a full install into a venv is 1,4 GB
+            if !st.ok(.engine) { n += profile == .full ? (Runtime.bundled(env: env) != nil ? 440_000_000 : 1_350_000_000) : 400_000_000 }
             n += models(for: profile).filter { modelDir(for: $0.path, env: env) == nil }.reduce(0) { $0 + $1.bytes }
         }
         return n
@@ -152,7 +153,7 @@ public enum Setup {
             let video = appPython != nil && fm.isExecutableFile(atPath: appPython!)  // the app carries Python: only the Video module can be missing
             items += [
                 item(.python, python != nil, "Python 3.12", python?.deletingLastPathComponent().path ?? "", "Untuk mesin AI Remove BG. Pasang lewat Terminal:", fix: how, bundled: inApp(python)),
-                item(.engine, eng.ok, "Mesin AI", "Terpasang", video ? "Modul Video belum ada · 1 klik, unduh ±1,3 GB (PyTorch)" : full ? "Belum ada · unduh ±1,4 GB library Python (PyTorch ikut)" : "Belum ada · unduh ±0,4 GB library Python", bundled: eng.bundled),
+                item(.engine, eng.ok, "Mesin AI", "Terpasang", video ? "Modul Video belum ada · 1 klik, unduh ±0,6 GB (PyTorch, MatAnyone)" : full ? "Belum ada · unduh ±1,4 GB library Python (PyTorch ikut)" : "Belum ada · unduh ±0,4 GB library Python", bundled: eng.bundled),
                 item(.models, mod.ok, "Model AI", full ? "BiRefNet dan MatAnyone" : "BiRefNet", full ? "Belum ada · unduh ±1,1 GB (BiRefNet, MatAnyone)" : "Belum ada · unduh ±1,0 GB (BiRefNet)", bundled: mod.bundled),
             ]
         }
@@ -224,7 +225,7 @@ public final class SetupRunner: @unchecked Sendable {
         let appPython = Runtime.bundled(env: env).map { $0.appendingPathComponent("python/bin/python3.12") }.flatMap { FileManager.default.isExecutableFile(atPath: $0.path) ? $0 : nil }
         var need: Int64 = 0
         if !st.ok(.filee) { need += 500_000_000 }
-        if python, !st.ok(.engine) { need += profile == .full ? 1_400_000_000 : 700_000_000 }
+        if python, !st.ok(.engine) { need += appPython != nil ? 500_000_000 : profile == .full ? 1_400_000_000 : 700_000_000 }
         if python { need += Setup.models(for: profile).filter { Setup.modelDir(for: $0.path, env: env) == nil }.reduce(0) { $0 + $1.bytes } }  // only what no layer has yet
         if let free = Runtime.freeBytes(at: home), free < need + 500_000_000 {
             let gb = { (b: Int64) in String(format: "%.1f", Double(b) / 1e9) }
@@ -339,9 +340,9 @@ public final class SetupRunner: @unchecked Sendable {
             try await exec("/bin/sh", ["-c", "exec \"$@\" 1>&2", "sh", python.path, "-P", "-m", "pip", "install", "--no-cache-dir", "--disable-pip-version-check", "--progress-bar", "off", "--target", part.path] + args,
                            lines: lines, progress: progress)
         }
-        // the lock holds every dependency of MatAnyone and of PyTorch; PyTorch itself goes in WITHOUT dependencies, so numpy and Pillow (already in the
-        // package, pinned) are not installed a second time and cannot shadow it with another version
-        try check(try await pip(["-r", lock.path]), "pip install gagal")
+        // the video lock plus the photo lock (already in the package) hold every dependency of MatAnyone and of PyTorch (compared against what pip resolves),
+        // so nothing is resolved here: numpy and Pillow are not installed a second time and cannot shadow the package's pinned ones with another version
+        try check(try await pip(["--no-deps", "-r", lock.path]), "pip install gagal")
         try check(try await pip(["--no-deps"] + Setup.torchPins), "pip install torch gagal")
         if fm.fileExists(atPath: site.path) { try fm.removeItem(at: site) }
         try fm.moveItem(at: part, to: site)

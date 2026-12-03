@@ -112,7 +112,8 @@ public static class Setup
         long n = st.IsOk(EnginePart.Filee) ? 0 : 180_000_000;
         if (p != StorageProfile.Core)
         {
-            if (!st.IsOk(EnginePart.Engine)) n += p == StorageProfile.Full ? 1_700_000_000 : 400_000_000;
+            // measured by windows-e2e: the video module (CPU PyTorch + MatAnyone) is 1.521 MB, of which the model is 141 MB, so PyTorch and its dependencies ≈ 1,4 GB
+            if (!st.IsOk(EnginePart.Engine)) n += p == StorageProfile.Full ? 1_400_000_000 : 400_000_000;
             n += Models(p).Where(m => ModelDir(m.Path, env) is null).Sum(m => m.Bytes);
         }
         return n;
@@ -378,7 +379,8 @@ public sealed class SetupRunner
             else if (line.StartsWith("Installing collected")) progress(0.88);
         }
         var common = new List<string> { "-P", "-m", "pip", "install", "--no-cache-dir", "--disable-pip-version-check", "--progress-bar", "off", "--target", part };
-        Check(await ExecAsync(python, common.Concat(new[] { "-r", lockFile }), lines: Line, ct: ct), "pip install gagal");
+        // the video lock plus the photo lock (already in the package) hold every dependency: nothing is resolved here, so numpy and Pillow are not installed a second time
+        Check(await ExecAsync(python, common.Concat(new[] { "--no-deps", "-r", lockFile }), lines: Line, ct: ct), "pip install gagal");
         // PyTorch from its own index (the CPU wheel, or the CUDA one for an NVIDIA GPU) and without dependencies: those are in the video lock above
         Check(await ExecAsync(python, common.Concat(torchIndex is null ? Array.Empty<string>() : new[] { "--index-url", torchIndex }).Concat(new[] { "--no-deps", InstallPlan.TorchVersion, InstallPlan.TorchVisionVersion }), lines: Line, ct: ct), "pip install torch gagal");
         if (Directory.Exists(site)) Directory.Delete(site, true);

@@ -42,7 +42,7 @@ sealed class DonutView : Canvas
     // The bodies stay near-clear in both: the glass is never made opaque to get contrast.
     static Color Ink => Theme.Light ? Color.FromRgb(16, 18, 26) : Colors.White;
     static Color Halo => Theme.Light ? Colors.White : Colors.Black;
-    static Brush BodyFill(bool hover) => new SolidColorBrush(Theme.Light ? (hover ? Color.FromArgb(70, 10, 132, 255) : Color.FromArgb(30, 16, 18, 26)) : Color.FromArgb(hover ? (byte)70 : (byte)15, 255, 255, 255));
+    static Brush BodyFill(bool hover) => new SolidColorBrush(Theme.Light ? (hover ? Color.FromArgb(70, 10, 132, 255) : Color.FromArgb(22, 16, 18, 26)) : Color.FromArgb(hover ? (byte)70 : (byte)15, 255, 255, 255));
     static DropShadowEffect HaloEffect() => new() { Color = Halo, BlurRadius = Theme.Light ? 6 : 4, ShadowDepth = 0, Opacity = Theme.Light ? 1.0 : 0.65 };
 
     void StyleCaption()
