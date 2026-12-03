@@ -73,7 +73,8 @@ try {
 if (-not (Test-Path "$Out\filee\filee-cli.exe")) { throw 'filee archive is not what was expected' }
 
 Write-Host '== Python 3.12 (python-build-standalone)'
-Run 'tar' @('-xzf', (Fetch $PyUrl $PySha), '-C', $Out)   # -> $Out\python
+# Windows' own bsdtar by full path: a GNU tar earlier on PATH (Git for Windows) reads "D:\..." as a host name
+Run "$env:SystemRoot\System32\tar.exe" @('-xzf', (Fetch $PyUrl $PySha), '-C', (Resolve-Path $Out).Path)   # -> $Out\python
 $Py = "$Out\python\python.exe"
 if (-not (Test-Path $Py)) { throw 'python archive is not what was expected' }
 # pip installs INTO the standalone Python (a venv is not relocatable); binary wheels only, no build step, no cache
