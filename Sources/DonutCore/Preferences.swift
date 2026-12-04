@@ -165,13 +165,18 @@ public struct DonutLayout: Equatable, Codable, Sendable {
     /// If that would leave nothing, the face stays complete: a Donut with no Slice would never appear.
     public func apply(_ slices: [Slice], in c: DonutCategory) -> [Slice] {
         guard let e = entries[c.rawValue] else { return slices }
+        let kept = ordered(slices, in: c).filter { !e.hidden.contains($0.id) }
+        return kept.isEmpty ? slices : kept
+    }
+
+    /// Only the order: hidden Slices stay in the list (the editor shows them switched off).
+    public func ordered(_ slices: [Slice], in c: DonutCategory) -> [Slice] {
+        guard let e = entries[c.rawValue], !e.order.isEmpty else { return slices }
         let rank = Dictionary(e.order.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
-        let sorted = slices.enumerated().sorted { l, r in
+        return slices.enumerated().sorted { l, r in
             let a = rank[l.element.id] ?? Int.max, b = rank[r.element.id] ?? Int.max
             return a != b ? a < b : l.offset < r.offset
         }.map(\.element)
-        let kept = sorted.filter { !e.hidden.contains($0.id) }
-        return kept.isEmpty ? slices : kept
     }
 
     public mutating func setOrder(_ ids: [String], in c: DonutCategory) { edit(c) { $0.order = ids } }

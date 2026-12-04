@@ -183,6 +183,14 @@ import Testing
         #expect(DonutCategory.pdf.editorSlices(side: .a, settings: s).map(\.id).contains("merge"))  // only appears for two PDFs, still editable
     }
 
+    @Test func theEditorKeepsHiddenRowsInTheListInTheUsersOrder() {
+        var s = AppSettings()
+        s.layout.setOrder(["convert-pdf", "compress"], in: .foto)
+        s.layout.setHidden("compress", true, in: .foto)
+        let rows = s.layout.ordered(DonutCategory.foto.editorSlices(side: .a, settings: s), in: .foto).map(\.id)
+        #expect(rows.prefix(2) == ["convert-pdf", "compress"] && rows.contains("bg-photo"))  // hidden "compress" is still a row, switched off
+    }
+
     @Test func layoutKeepsWorkingWhenAdaptiveRankingMovesAFormatToAnotherSide() {
         var s = AppSettings()
         s.layout.setHidden("convert-avif", true, in: .foto)  // lives on Side B by default

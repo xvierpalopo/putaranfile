@@ -1,13 +1,15 @@
 import AppKit
+import DonutCore
 
 /// Option + dragging files anywhere => Donut. Global monitors are passive: they only fire on events, so waiting costs nothing.
 /// Mouse events need no permission; Tab/Esc (key events) need Accessibility, so those monitors are added only once trusted.
 @MainActor
 final class DragTrigger {
     var isActive: () -> Bool = { false }
+    var settings: () -> AppSettings = { AppSettings() }  // read at every event: a change in the Control Center applies to the next drag
     var onBegin: (NSPoint, [URL]) -> Void = { _, _ in }
     var onEnd: () -> Void = {}
-    var onTab: () -> Void = {}
+    var onFlip: () -> Void = {}
     var onEscape: () -> Void = {}
     var onScroll: (Double) -> Void = { _ in }
 
@@ -26,7 +28,7 @@ final class DragTrigger {
             MainActor.assumeIsolated {
                 Trace.log("key(local) code=\(e.keyCode) active=\(self?.isActive() ?? false)")
                 guard let self, self.isActive() else { return }
-                if e.keyCode == 48 { self.onTab(); return } else if e.keyCode == 53 { self.onEscape(); return }
+                self.dispatch(e.keyCode)
             }
             return e
         }
@@ -41,8 +43,17 @@ final class DragTrigger {
             MainActor.assumeIsolated {
                 Trace.log("key code=\(e.keyCode) active=\(self?.isActive() ?? false)")
                 guard let self, self.isActive() else { return }
-                if e.keyCode == 48 { self.onTab() } else if e.keyCode == 53 { self.onEscape() }
+                self.dispatch(e.keyCode)
             }
+        }
+    }
+
+    /// Esc cancels; the flip key (Tab by default, or none) turns the Donut. Every other key, Tab included when it is not the flip key, is left alone.
+    private func dispatch(_ code: UInt16) {
+        switch settings().keyAction(code: code) {
+        case .flip: onFlip()
+        case .cancel: onEscape()
+        case nil: break
         }
     }
 
@@ -51,18 +62,27 @@ final class DragTrigger {
         mouse = nil; keys = nil; localKeys = nil
     }
 
+    static func keys(_ f: NSEvent.ModifierFlags) -> ModifierKeys {
+        var k: ModifierKeys = []
+        if f.contains(.option) { k.insert(.option) }
+        if f.contains(.control) { k.insert(.control) }
+        if f.contains(.shift) { k.insert(.shift) }
+        if f.contains(.command) { k.insert(.command) }
+        return k
+    }
+
     private func handle(_ e: NSEvent) {
         let pb = NSPasteboard(name: .drag)
         switch e.type {
         case .leftMouseDown: pasteboardAtMouseDown = pb.changeCount
         case .leftMouseDragged:
             // the drag pasteboard keeps the LAST drag's files, so only a changed pasteboard means a file drag has begun
-            guard e.modifierFlags.contains(.option), !isActive(), pb.changeCount != pasteboardAtMouseDown else { return }
+            guard settings().triggers(with: Self.keys(e.modifierFlags)), !isActive(), pb.changeCount != pasteboardAtMouseDown else { return }
             pasteboardAtMouseDown = pb.changeCount
             let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
             if !urls.isEmpty { onBegin(NSEvent.mouseLocation, urls) }
         case .leftMouseUp: if isActive() { onEnd() }
-        case .scrollWheel: Trace.log("scroll(global) dy=\(e.scrollingDeltaY) active=\(isActive())"); if isActive() { onScroll(Double(e.scrollingDeltaY) * (e.hasPreciseScrollingDeltas ? 1 : 4)) }  // pointer outside the Donut
+        case .scrollWheel: Trace.log("scroll(global) dy=\(e.scrollingDeltaY) active=\(isActive())"); if isActive(), settings().wheelFlips { onScroll(Double(e.scrollingDeltaY) * (e.hasPreciseScrollingDeltas ? 1 : 4)) }  // pointer outside the Donut
         default: break
         }
     }

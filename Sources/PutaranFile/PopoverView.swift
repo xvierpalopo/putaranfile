@@ -1,5 +1,6 @@
 import AppKit
 import DonutCore
+import ServiceManagement
 import SwiftUI
 
 @MainActor
@@ -19,8 +20,15 @@ final class AppModel: ObservableObject {
     @Published var notice: String?
     @Published var tab = Tab.main
     @Published var pending: [URL] = []  // dropped on the Popover, waiting for an action chip
+    @Published var loginNote: String?
+    var openControlCenter: () -> Void = {}  // wired by the AppDelegate: the Popover and the menu bar both open the same window
+    var onSettingsChange: (_ old: AppSettings, _ new: AppSettings) -> Void = { _, _ in }  // look, Dock icon: applied by the AppDelegate
     @Published var settings: AppSettings {
-        didSet { settings.save(); if settings.profile != oldValue.profile { engine.refresh(profile: settings.profile) } }
+        didSet {
+            settings.save()
+            if settings.profile != oldValue.profile { engine.refresh(profile: settings.profile) }
+            onSettingsChange(oldValue, settings)
+        }
     }
 
     init(jobs: JobCenter, settings: AppSettings = .load(installed: Setup.installedProfile())) {
@@ -102,6 +110,23 @@ final class AppModel: ObservableObject {
         pending = []
     }
 
+    /// Launch at Login through `SMAppService.mainApp` (no helper app, no admin rights). The system's answer is the truth: a refusal or a
+    /// pending approval in System Settings is shown, and the switch follows what the system really has.
+    func setLaunchAtLogin(_ on: Bool) {
+        loginNote = nil
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+        } catch { loginNote = "Gagal mengubah item login: \(error.localizedDescription)" }
+        syncLaunchAtLogin()
+        if on, SMAppService.mainApp.status == .requiresApproval { loginNote = "Setujui PutaranFile di System Settings › Umum › Item Login." }
+    }
+
+    /// Reads the real state (the user can also switch it in System Settings).
+    func syncLaunchAtLogin() {
+        let on = SMAppService.mainApp.status == .enabled
+        if settings.launchAtLogin != on { settings.launchAtLogin = on }
+    }
+
     func askAccessibility() {
         _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
@@ -124,7 +149,7 @@ private func symbol(_ job: Job) -> String {
 
 private func etaText(_ s: TimeInterval) -> String { s >= 90 ? "±\(Int((s / 60).rounded())) mnt" : "±\(max(Int(s.rounded()), 1)) dtk" }
 
-private struct JobRow: View {
+struct JobRow: View {
     let job: Job
     let cancel: () -> Void
 
@@ -154,9 +179,9 @@ private struct JobRow: View {
 }
 
 /// Fixed height: two text lines (name, caption) + room, so a timestamp is never clipped.
-private let recentRowHeight = 40.0
+let recentRowHeight = 40.0
 
-private struct RecentRow: View {
+struct RecentRow: View {
     let item: RecentItem
 
     var body: some View {
@@ -182,7 +207,7 @@ private struct RecentRow: View {
     }
 }
 
-private struct DropZone: View {
+struct DropZone: View {
     @ObservedObject var model: AppModel
     @State private var targeted = false
 
@@ -215,7 +240,7 @@ private struct DropZone: View {
 }
 
 /// What can be done with the files dropped on the Popover: Side A as chips, Side B under "Lainnya".
-private struct Chips: View {
+struct Chips: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
@@ -243,7 +268,7 @@ private struct Chips: View {
 }
 
 /// First-Run Setup: only on screen while something is missing or the installer is working.
-private struct SetupCard: View {
+struct SetupCard: View {
     @ObservedObject var setup: EngineSetup
 
     var body: some View {
@@ -286,12 +311,12 @@ private struct SetupCard: View {
 }
 
 
-private func gb(_ b: Int64) -> String {
+func gb(_ b: Int64) -> String {
     let f = ByteCountFormatter(); f.countStyle = .file; f.allowsNonnumericFormatting = false  // "0 KB", never "Zero KB"
     return f.string(fromByteCount: b)
 }
 
-private func card<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
+func card<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
     VStack(alignment: .leading, spacing: 8) {
         Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
         content()
@@ -301,17 +326,38 @@ private func card<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> 
     .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.05)))
 }
 
-/// One screen with everything that matters, already filled with smart defaults: what runs where, how much disk to give, the four
-/// main settings. Shown once on first launch (`hasCompletedOnboarding`) and from Pengaturan at any time.
-private struct QuickSetupView: View {
+/// "Siap Pakai (Bundled)" when the app package covers the profile (nothing to download), "Terpasang" for an earlier install, else what it would download.
+private func profileState(_ p: StorageProfile) -> String {
+    let st = Setup.status(profile: p)
+    if st.ready { return st.items.allSatisfy(\.bundled) ? "Siap Pakai (Bundled)" : "Terpasang" }
+    return "unduh ±\(gb(Setup.downloadBytes(profile: p)))"
+}
+
+/// The three engine packages as radio rows (Quick Setup and the Control Center's Engine page).
+struct ProfileChoice: View {
     @ObservedObject var model: AppModel
 
-    /// "Siap Pakai (Bundled)" when the app package covers the profile (nothing to download), "Terpasang" for an earlier install, else what it would download.
-    private func profileState(_ p: StorageProfile) -> String {
-        let st = Setup.status(profile: p)
-        if st.ready { return st.items.allSatisfy(\.bundled) ? "Siap Pakai (Bundled)" : "Terpasang" }
-        return "unduh ±\(gb(Setup.downloadBytes(profile: p)))"
+    var body: some View {
+        ForEach(StorageProfile.allCases, id: \.self) { p in
+            Button { model.settings.profile = p } label: {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: model.settings.profile == p ? "largecircle.fill.circle" : "circle").foregroundStyle(model.settings.profile == p ? Color.accentColor : .secondary)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("\(p.title) · \(profileState(p))").font(.callout)
+                        Text(p.detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain)
+        }
+        if let free = Runtime.freeBytes(at: Runtime.home()) { Text("Ruang kosong: \(gb(free))").font(.caption2).foregroundStyle(.tertiary) }
     }
+}
+
+/// One screen with everything that matters, already filled with smart defaults: what runs where, how much disk to give, the four
+/// main settings. Shown once on first launch (`hasCompletedOnboarding`) and from Pengaturan at any time.
+struct QuickSetupView: View {
+    @ObservedObject var model: AppModel
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -327,21 +373,7 @@ private struct QuickSetupView: View {
                         Picker("", selection: $model.settings.device) { ForEach(DeviceMode.allCases, id: \.self) { Text($0.title).tag($0) } }
                             .pickerStyle(.segmented).labelsHidden()
                     }
-                    card("Paket engine (hemat penyimpanan)") {
-                        ForEach(StorageProfile.allCases, id: \.self) { p in
-                            Button { model.settings.profile = p } label: {
-                                HStack(alignment: .top, spacing: 8) {
-                                    Image(systemName: model.settings.profile == p ? "largecircle.fill.circle" : "circle").foregroundStyle(model.settings.profile == p ? Color.accentColor : .secondary)
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text("\(p.title) · \(profileState(p))").font(.callout)
-                                        Text(p.detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                                    }
-                                    Spacer(minLength: 0)
-                                }.contentShape(Rectangle())
-                            }.buttonStyle(.plain)
-                        }
-                        if let free = Runtime.freeBytes(at: Runtime.home()) { Text("Ruang kosong: \(gb(free))").font(.caption2).foregroundStyle(.tertiary) }
-                    }
+                    card("Paket engine (hemat penyimpanan)") { ProfileChoice(model: model) }
                     card("Pengaturan utama") {
                         Text("Tingkat kompresi").font(.caption)
                         Picker("", selection: $model.settings.compress) { ForEach(CompressLevel.allCases, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.segmented).labelsHidden()
@@ -371,7 +403,7 @@ private struct QuickSetupView: View {
 }
 
 /// One click: writes the Finder workflow and opens System Settings > Extensions > Finder, where the user only has to tick it.
-private struct QuickActionButton: View {
+struct QuickActionButton: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
@@ -381,7 +413,7 @@ private struct QuickActionButton: View {
     }
 }
 
-private struct OutputFolderPicker: View {
+struct OutputFolderPicker: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
@@ -407,7 +439,7 @@ private struct OutputFolderPicker: View {
 }
 
 /// Where the disk goes, and the two ways to get it back.
-private struct StorageSection: View {
+struct StorageSection: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
@@ -439,10 +471,11 @@ private struct StorageSection: View {
     }
 }
 
-private struct MainTab: View {
+struct MainTab: View {
     @ObservedObject var model: AppModel
     @ObservedObject var jobs: JobCenter
     @ObservedObject var setup: EngineSetup
+    var recentRows = 4  // the Control Center has room for more
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -479,7 +512,7 @@ private struct MainTab: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 4) { ForEach(jobs.recent) { RecentRow(item: $0) } }
                     }
-                    .frame(height: CGFloat(min(jobs.recent.count, 4)) * (recentRowHeight + 4))
+                    .frame(height: CGFloat(min(jobs.recent.count, recentRows)) * (recentRowHeight + 4))
                 }
             }
         }
@@ -550,18 +583,22 @@ struct PopoverView: View {
             Divider()
             HStack(alignment: .center) {
                 if model.trusted {
-                    Text("Tahan ⌥ sambil menyeret file untuk membuka Donut.").font(.caption).foregroundStyle(.secondary)
+                    Text(model.settings.dragTriggerEnabled ? "Tahan \(model.settings.dragModifier.title) sambil menyeret file untuk membuka Donut." : "Donut dimatikan di Pintasan & Gestur.")
+                        .font(.caption).foregroundStyle(.secondary)
                 } else {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Izin Accessibility membuat Tab dan Esc bekerja juga saat kursor di luar Donut.").font(.caption).foregroundStyle(.secondary)
+                        Text("Izin Accessibility membuat tombol Flip dan Esc bekerja juga saat kursor di luar Donut.").font(.caption).foregroundStyle(.secondary)
                         Button("Buka Pengaturan Sistem", action: model.askAccessibility).controlSize(.small)
                     }
                 }
                 Spacer(minLength: 8)
                 Button("Keluar") { NSApp.terminate(nil) }.controlSize(.small).keyboardShortcut("q")
             }
+            Button { model.openControlCenter() } label: { Label("Buka Pengaturan Lengkap…", systemImage: "slider.horizontal.3").frame(maxWidth: .infinity) }
+                .controlSize(.regular)
         }
         .padding(16)
         .frame(width: 340)
+        .tint(model.settings.accent.color)
     }
 }

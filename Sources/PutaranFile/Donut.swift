@@ -14,16 +14,18 @@ final class DonutModel: ObservableObject {
     @Published var side = Side.a
     @Published var summary = ""
     @Published var confirm: String?  // after a drop: what was started (the Donut lingers a moment so you can see it)
+    @Published var ways = "Tab atau scroll"  // how the user flips, from Pengaturan (the caption names it)
+    @Published var strongHalo = false  // "Seimbang": heavier halo behind the labels
 }
 
 /// A soft dark halo straight on the glyphs: readable on a white wallpaper without thickening the glass.
 private extension View {
-    func halo() -> some View {
-        shadow(color: .black.opacity(0.8), radius: 1.2, y: 0).shadow(color: .black.opacity(0.5), radius: 3, y: 0.5).shadow(color: .black.opacity(0.3), radius: 8, y: 1)
+    func halo(strong: Bool = false) -> some View {
+        shadow(color: .black.opacity(strong ? 0.95 : 0.8), radius: 1.2, y: 0).shadow(color: .black.opacity(strong ? 0.7 : 0.5), radius: 3, y: 0.5).shadow(color: .black.opacity(strong ? 0.5 : 0.3), radius: 8, y: 1)
     }
 }
 
-private struct DonutContent: View {
+struct DonutContent: View {
     @ObservedObject var m: DonutModel
     private let c = DonutGeometry.size / 2
 
@@ -37,7 +39,7 @@ private struct DonutContent: View {
                     Text(s.title).font(.system(size: 10.5, weight: .semibold)).lineLimit(1).fixedSize()
                 }
                 .foregroundStyle(.white.opacity(s.enabled ? 1 : 0.55))
-                .halo()
+                .halo(strong: m.strongHalo)
                 .scaleEffect(active && m.hover == i ? 1.08 : 1)
                 .animation(.spring(response: 0.3, dampingFraction: 0.7), value: m.hover)
                 .position(x: c + rMid * sin(a), y: c - rMid * cos(a))
@@ -55,7 +57,7 @@ private struct DonutContent: View {
             if s.indices.contains(h) { return (s[h].title, s[h].detail ?? "Lepaskan di sini") }
         }
         if m.slicesB.isEmpty { return (m.summary, "") }  // nothing on the other face: no flip to advertise
-        return (m.summary, m.side == .a ? "Sisi A · Tab atau scroll: sisi B" : "Sisi B · Tab atau scroll: sisi A")
+        return (m.summary, m.side == .a ? "Sisi A · \(m.ways): sisi B" : "Sisi B · \(m.ways): sisi A")
     }
 
     var body: some View {
@@ -72,7 +74,7 @@ private struct DonutContent: View {
                 if !caption.1.isEmpty { Text(caption.1).font(.system(size: 10)).opacity(0.85) }
             }
             .foregroundStyle(.white)
-            .halo()
+            .halo(strong: m.strongHalo)
             .fixedSize()
             .position(x: c, y: c + currentOuter + 18)
         }
@@ -110,8 +112,7 @@ private func sliceMask(count: Int) -> NSImage {
 
 final class DonutPanel: NSPanel {
     init(content: NSView) {
-        let s = DonutGeometry.size
-        super.init(contentRect: NSRect(x: 0, y: 0, width: s, height: s), styleMask: [.borderless, .nonactivatingPanel],
+        super.init(contentRect: NSRect(origin: .zero, size: content.frame.size), styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: true)
         isOpaque = false; backgroundColor = .clear; hasShadow = false
         level = .popUpMenu; isMovable = false; hidesOnDeactivate = false; isReleasedWhenClosed = false
@@ -125,8 +126,10 @@ final class DonutPanel: NSPanel {
 
 /// Backdrop blur (ring) + Metal rim + SwiftUI labels, and the drop target for the whole Donut.
 final class DonutRootView: NSView {
-    static let material = NSVisualEffectView.Material.underWindowBackground
-    static let frost = 0.65  // 0 = no blur at all, 1 = full material
+    /// Bening: one frost layer as clear as AppKit allows. Seimbang: the darker HUD material, so labels read on a busy or light wallpaper.
+    private(set) var frost = 0.65  // 0 = no blur at all, 1 = full material
+    /// The Donut's size setting: the ring is drawn at its normal size and scaled as a whole (see `DonutController.layout`).
+    var scale = 1.0
     let blur = NSVisualEffectView()
     let metal = MTKView()
     let labels: NSView
@@ -142,14 +145,23 @@ final class DonutRootView: NSView {
         wantsLayer = true
         layer?.anchorPoint = CGPoint(x: 0.5, y: 0.5); layer?.position = CGPoint(x: s / 2, y: s / 2)
         // one frost layer, as clear as AppKit allows: backdrop shows through, lines and text behind stay readable
-        blur.material = DonutRootView.material; blur.blendingMode = .behindWindow; blur.state = .active
-        blur.alphaValue = DonutRootView.frost  // appearance follows the system: a light frost in light mode, a dark one in dark mode
+        blur.material = .underWindowBackground; blur.blendingMode = .behindWindow; blur.state = .active
+        blur.alphaValue = frost  // appearance follows the system (or the Tampilan setting): a light frost in light mode, a dark one in dark mode
         for v in [blur, metal, labels] { v.frame = bounds; v.autoresizingMask = [.width, .height]; addSubview(v) }
         registerForDraggedTypes([.fileURL])
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    private func local(_ d: NSDraggingInfo) -> NSPoint { convert(d.draggingLocation, from: nil) }
+    func setClarity(_ c: GlassClarity) {
+        blur.material = c == .bening ? .underWindowBackground : .hudWindow
+        frost = c == .bening ? 0.65 : 0.85
+    }
+
+    /// Pointer in the 320-point space the slices are laid out in: undo the size scale around the centre.
+    private func local(_ d: NSDraggingInfo) -> NSPoint {
+        let p = convert(d.draggingLocation, from: nil), c = bounds.midX
+        return NSPoint(x: c + (p.x - c) / scale, y: c + (p.y - c) / scale)
+    }
     override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { onMove(local(s)) ? .copy : [] }
     override func draggingUpdated(_ s: NSDraggingInfo) -> NSDragOperation { onMove(local(s)) ? .copy : [] }
     override func draggingExited(_ s: NSDraggingInfo?) { _ = onMove(nil) }
@@ -173,6 +185,7 @@ final class DonutController: NSObject {
     private(set) var state = DonutState()
     private let model = DonutModel()
     private let root: DonutRootView
+    private let container = NSView()  // the panel's content: big enough for the scaled ring, the 320-point root sits in its middle
     private let panel: DonutPanel
     private let renderer: GlassRenderer?
     private var link: CADisplayLink?
@@ -193,7 +206,8 @@ final class DonutController: NSObject {
 
     override init() {
         root = DonutRootView(model: model)
-        panel = DonutPanel(content: root)
+        container.frame = root.frame; container.addSubview(root)
+        panel = DonutPanel(content: container)
         renderer = GlassRenderer(view: root.metal)  // nil if the MSL fails: the blurred ring still works
         super.init()
         root.onMove = { [weak self] p in self?.pointer(p) ?? false }
@@ -216,7 +230,7 @@ final class DonutController: NSObject {
         let noun = Set(urls.compactMap(FileClass.of)).count == 1 ? (SlicePlanner.primaryClass(of: urls)?.noun ?? "file") : "file"
         model.summary = "\(n) \(noun)"
         model.slicesA = a; model.slicesB = b
-        let s = DonutGeometry.size
+        let s = layout()
         var o = NSPoint(x: cursor.x - s / 2, y: cursor.y - s / 2)
         if let f = (NSScreen.screens.first { $0.frame.contains(cursor) } ?? NSScreen.main)?.frame {
             o.x = min(max(o.x, f.minX), f.maxX - s); o.y = min(max(o.y, f.minY), f.maxY - s)  // fully on the cursor's screen
@@ -228,9 +242,25 @@ final class DonutController: NSObject {
         return true
     }
 
+    /// Applies Pengaturan (size, glass, flip hint) for the drag that begins now; returns the panel's side length in points.
+    private func layout() -> Double {
+        let k = settings.donutSize.scale, s = DonutGeometry.size * k
+        root.scale = k
+        root.setClarity(settings.glassClarity)
+        model.ways = settings.flipWays; model.strongHalo = settings.glassClarity == .seimbang
+        panel.setContentSize(NSSize(width: s, height: s))
+        container.frame = NSRect(x: 0, y: 0, width: s, height: s)
+        root.frame = NSRect(x: (s - DonutGeometry.size) / 2, y: (s - DonutGeometry.size) / 2, width: DonutGeometry.size, height: DonutGeometry.size)
+        root.layer?.position = CGPoint(x: root.frame.midX, y: root.frame.midY)  // the layer scales around its centre
+        return s
+    }
+
     func hide() { if state.panelOnScreen && !holding { mutate { $0.hide() } } }
     func flip() { if !model.slicesB.isEmpty { mutate { $0.flipSide() } } }
-    func scroll(_ dy: Double) { Trace.log("scroll dy=\(dy) cooldown=\(state.flipCooldownLeft)"); if !model.slicesB.isEmpty { mutate { $0.scroll(dy) } } }
+    func scroll(_ dy: Double) {
+        Trace.log("scroll dy=\(dy) cooldown=\(state.flipCooldownLeft)")
+        if settings.wheelFlips, !model.slicesB.isEmpty { mutate { $0.scroll(dy) } }  // a wheel switched off must not flip, wherever the pointer is
+    }
     var isVisible: Bool { state.isVisible }
 
     // MARK: input
@@ -294,8 +324,8 @@ final class DonutController: NSObject {
             maskCount = count
             root.blur.maskImage = sliceMask(count: count)
         }
-        root.blur.alphaValue = DonutRootView.frost * (0.25 + 0.75 * abs(cos(Double.pi * state.flipValue)))
-        let sc = 0.84 + 0.16 * state.appearValue  // springs a little past 1, then settles
+        root.blur.alphaValue = root.frost * (0.25 + 0.75 * abs(cos(Double.pi * state.flipValue)))
+        let sc = (0.84 + 0.16 * state.appearValue) * root.scale  // springs a little past 1, then settles
         root.layer?.transform = CATransform3DMakeScale(sc, sc, 1)
         guard let r = renderer else { return }
         let list = state.flipValue < 0.5 ? model.slicesA : model.slicesB
