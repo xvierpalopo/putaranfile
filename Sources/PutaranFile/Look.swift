@@ -13,6 +13,13 @@ extension AccentChoice {
     }
 }
 
+extension AccentChoice {
+    /// Text on a filled accent chip: the accents are light tints on a dark window, so the label turns dark there (white on #8AA4FF is 2.3:1).
+    static var onFill: Color {
+        Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(srgbRed: 0.04, green: 0.06, blue: 0.10, alpha: 1) : .white })
+    }
+}
+
 extension AppearanceMode {
     /// nil = follow the system.
     var nsAppearance: NSAppearance? {

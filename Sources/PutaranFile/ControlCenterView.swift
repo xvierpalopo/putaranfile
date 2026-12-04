@@ -43,7 +43,7 @@ struct ControlCenterView: View {
                             page
                         }
                         .padding(.horizontal, 28).padding(.top, 44).padding(.bottom, 28)
-                        .frame(maxWidth: tab == .donut ? 820 : 660, alignment: .leading)
+                        .frame(maxWidth: tab == .donut || tab == .theme ? 820 : 660, alignment: .leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
@@ -127,7 +127,7 @@ private struct Choice<T: Hashable>: View {
                 Button { selection = o } label: {
                     Text(title(o)).font(.callout).lineLimit(1).minimumScaleFactor(0.85).frame(maxWidth: .infinity).padding(.vertical, 6)
                         .background(RoundedRectangle(cornerRadius: 8).fill(selection == o ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.primary.opacity(0.07))))
-                        .foregroundStyle(selection == o ? AnyShapeStyle(Color.white) : AnyShapeStyle(.primary))
+                        .foregroundStyle(selection == o ? AnyShapeStyle(AccentChoice.onFill) : AnyShapeStyle(.primary))
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selection == o ? .isSelected : [])
@@ -411,7 +411,7 @@ private struct ThemePage: View {
                     }.padding(.vertical, 4)
                     HStack(spacing: 10) {
                         Button("Contoh Tombol") {}.buttonStyle(.borderedProminent)
-                        Toggle("Contoh Saklar", isOn: .constant(true)).toggleStyle(.switch)
+                        Toggle("", isOn: .constant(true)).labelsHidden().toggleStyle(.switch)
                         ProgressView(value: 0.6).frame(width: 70)
                     }.controlSize(.small)
                 }
@@ -454,7 +454,9 @@ private struct EnginesPage: View {
                     }
                 }
             }
-            card("Penyimpanan") { StorageSection(model: model) }
+            StorageSection(model: model)  // has its own heading
+                .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.05)))
             card("Tentang") {
                 Text("PutaranFile v\(AppInfo.version)").font(.callout.weight(.semibold))
                 Text("Donut di kursor untuk konversi, kompres, dan Remove BG. Semuanya jalan offline di komputermu.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

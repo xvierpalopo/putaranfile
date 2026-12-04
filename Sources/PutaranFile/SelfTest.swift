@@ -159,9 +159,46 @@ enum SelfTest {
             check((try? NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:])?.write(to: url)) != nil, "snapshot \(url.path) \(img.width)x\(img.height)")
             w.orderOut(nil)
         }
+        await controlCenterShots(out, model: model, jobs: jobs)
         jobs.cancelAll()
         await wait(1.5)
         check(jobs.jobs.isEmpty, "cancelAll leaves no jobs")
+    }
+
+    /// Own pixels of one window (never the screen behind it).
+    static func shot(_ w: NSWindow, to url: URL, _ what: String) {
+        guard let img = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(w.windowNumber), [.bestResolution, .boundsIgnoreFraming]) else { check(false, "snapshot \(what)"); return }
+        check((try? NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:])?.write(to: url)) != nil, "snapshot \(url.path) \(img.width)x\(img.height)")
+    }
+
+    /// The real Control Center in every page, light and dark. Settings are only read, never written (the self-test must not touch the user's defaults);
+    /// the Donut page's customised layout and the clarity choices are shown through `LiveDonut` with throwaway settings.
+    static func controlCenterShots(_ out: URL, model: AppModel, jobs: JobCenter) async {
+        model.showQuickSetup = false; model.pending = []; model.tab = .main
+        for dark in [false, true] {
+            for tab in CCTab.allCases {
+                let host = NSHostingView(rootView: ControlCenterView(model: model, jobs: jobs, tab: tab))
+                let w = NSWindow(contentRect: NSRect(x: 60, y: 80, width: 1020, height: 660), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+                w.titlebarAppearsTransparent = true; w.titleVisibility = .hidden; w.isReleasedWhenClosed = false
+                w.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); w.contentView = host; w.level = .floating
+                w.orderFrontRegardless()
+                await wait(0.7)
+                shot(w, to: out.appendingPathComponent("control_\(tab.rawValue)_\(dark ? "dark" : "light").png"), "control center \(tab.rawValue)")
+                w.orderOut(nil)
+            }
+        }
+        // Donut editor with a customised layout, and the two glass clarities on the same backdrop
+        var custom = AppSettings(); custom.layout.setHidden("convert-pdf", true, in: .foto); custom.layout.setOrder(["convert-webp", "compress"], in: .foto)
+        var firm = custom; firm.glassClarity = .seimbang; firm.donutSize = .besar
+        for (name, st) in [("bening", custom), ("seimbang", firm)] {
+            let host = NSHostingView(rootView: HStack(spacing: 12) { LiveDonut(settings: st, category: .foto, side: .a); LiveDonut(settings: st, category: .foto, side: .b) }.padding(12))
+            let w = NSWindow(contentRect: NSRect(origin: NSPoint(x: 80, y: 120), size: host.fittingSize), styleMask: .borderless, backing: .buffered, defer: false)
+            w.contentView = host; w.level = .floating; w.isReleasedWhenClosed = false; w.orderFrontRegardless()
+            await wait(0.7)
+            shot(w, to: out.appendingPathComponent("livedonut_\(name).png"), "live donut \(name)")
+            w.orderOut(nil)
+        }
+        check(custom.layout.apply(DonutCategory.foto.editorSlices(side: .a, settings: custom), in: .foto).map(\.id).first == "convert-webp", "customised layout reaches the preview")
     }
 
     static func snap(_ d: DonutController, to url: URL) {
