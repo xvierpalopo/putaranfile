@@ -2,12 +2,12 @@ import AppKit
 import Combine
 import DonutCore
 
-/// The menu bar icon: the plain ⊚ when idle; while jobs run, a progress ring plus "42%" next to it.
+/// The menu bar icon: the donut glyph (a template image: macOS tints it for light and dark bars) when idle; while jobs run, a progress ring plus "42%" next to it.
 /// A conversion has no percentage, so it shows a spinning arc. The 10 Hz timer exists only while one of those runs.
 @MainActor
 final class StatusIcon {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-    private let idle = NSImage(systemSymbolName: "circle.circle", accessibilityDescription: "PutaranFile")
+    private let idle = DonutGlyph.menuBarImage()
     private var spin: Timer?
     private var phase = 0.0
     private var bag = Set<AnyCancellable>()

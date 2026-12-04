@@ -11,17 +11,40 @@ public struct ModifierKeys: OptionSet, Sendable {
 }
 
 /// What is held while dragging a file to open the Donut. `option` is the v0.3.0 behaviour and stays the default.
+/// `none` = no key at all: with the left button that would be every file drag in Finder, so there only Hold-to-Open works (see `AppSettings.modifierWorks`).
 public enum DragModifier: String, CaseIterable, Codable, Sendable {
-    case option, control, shift, command, controlOption
+    case option, control, shift, command, controlOption, none
 
     public var keys: ModifierKeys {
         switch self {
-        case .option: [.option]; case .control: [.control]; case .shift: [.shift]; case .command: [.command]; case .controlOption: [.control, .option]
+        case .option: [.option]; case .control: [.control]; case .shift: [.shift]; case .command: [.command]; case .controlOption: [.control, .option]; case .none: []
         }
     }
     public var title: String {
         switch self {
-        case .option: "⌥ Option"; case .control: "⌃ Control"; case .shift: "⇧ Shift"; case .command: "⌘ Command"; case .controlOption: "⌃⌥ Control + Option"
+        case .option: "⌥ Option"; case .control: "⌃ Control"; case .shift: "⇧ Shift"; case .command: "⌘ Command"; case .controlOption: "⌃⌥ Control + Option"; case .none: "Tanpa modifier"
+        }
+    }
+    /// A caveat about the key itself (what macOS already does with it), shown under the choice. nil = nothing to warn about.
+    public var note: String? {
+        switch self {
+        case .control: "Control + klik di macOS sama dengan klik kanan: Finder bisa membuka menu konteks. Option, Shift, atau Command lebih aman."
+        default: nil
+        }
+    }
+}
+
+/// The mouse button that drags the file. The left button is the normal Finder drag. Finder drags nothing with the middle or right button,
+/// so those two use what Finder has selected (macOS asks once for permission to read it).
+public enum DragButton: String, CaseIterable, Codable, Sendable {
+    case left, middle, right
+
+    public var title: String { switch self { case .left: "Klik Kiri"; case .middle: "Klik Tengah"; case .right: "Klik Kanan" } }
+    public var hint: String {
+        switch self {
+        case .left: "Seret file seperti biasa dengan klik kiri."
+        case .middle: "Tekan roda mouse di atas file lalu geser. Finder tidak menyeret file dengan klik tengah, jadi Donut memakai file yang sedang terpilih; lepas di atas irisan untuk memilih."
+        case .right: "Tekan klik kanan di atas file lalu geser. Finder membuka menu konteks saat klik kanan ditekan; Donut memakai file yang terpilih, lepas di atas irisan untuk memilih."
         }
     }
 }
@@ -54,15 +77,15 @@ public enum GlassClarity: String, CaseIterable, Codable, Sendable {
 }
 
 public enum AccentChoice: String, CaseIterable, Codable, Sendable {
-    case navy, mono, biru, ungu, hijau
-    public var title: String { self == .navy ? "Navy (Bawaan)" : self == .mono ? "Monokrom" : rawValue.capitalized }
+    case ungu, navy, mono, biru, hijau  // ungu = the colour of the logo, the default since v0.4.0 (same as Windows)
+    public var title: String { self == .ungu ? "Ungu (Bawaan)" : self == .mono ? "Monokrom" : rawValue.capitalized }
     /// 0xRRGGBB. Navy and monochrome flip to a light tint on a dark window, where the dark one would vanish.
     public func rgb(dark: Bool) -> UInt32 {
         switch self {
+        case .ungu: dark ? 0xAE84F4 : 0x7D39EE
         case .navy: dark ? 0x8AA4FF : 0x1E3A8A
         case .mono: dark ? 0xE6E6EA : 0x2B2B30
         case .biru: dark ? 0x4DA3FF : 0x0A66E0
-        case .ungu: dark ? 0xA78BFA : 0x7C3AED
         case .hijau: dark ? 0x34D27A : 0x1F9D55
         }
     }
@@ -74,12 +97,46 @@ public enum AppearanceMode: String, CaseIterable, Codable, Sendable {
 }
 
 public enum Gesture {
-    static let escape: UInt16 = 53
+    public static let escape: UInt16 = 53
+}
+
+extension Side {
+    public var title: String { self == .a ? "Sisi A" : "Sisi B" }
+    /// The persisted spelling.
+    public var key: String { self == .a ? "a" : "b" }
+    public init?(key: String) { switch key { case "a": self = .a; case "b": self = .b; default: return nil } }
 }
 
 extension AppSettings {
     /// Is a drag with `pressed` held a request for the Donut? Holding more than required still counts (v0.3.0: Option+Shift worked).
-    public func triggers(with pressed: ModifierKeys) -> Bool { dragTriggerEnabled && pressed.isSuperset(of: dragModifier.keys) }
+    public func triggers(with pressed: ModifierKeys) -> Bool { dragTriggerEnabled && modifierWorks && pressed.isSuperset(of: dragModifier.keys) }
+
+    /// "Tanpa modifier" on the left button would open the Donut for every file drag in Finder, so it only works with the middle or right button;
+    /// with the left button it is Hold-to-Open alone.
+    public var modifierWorks: Bool { dragModifier != .none || dragButton != .left }
+
+    /// Hold-to-Open: after the drag has started, keeping the pointer still for `holdToOpenMs` opens the Donut, no key needed.
+    public var holdOpens: Bool { dragTriggerEnabled && holdToOpenEnabled }
+    /// The pointer may wobble this many points (per axis) and still count as being still.
+    public static let holdTolerance = 6.0
+    public func holdElapsed(stillMs: Double) -> Bool { stillMs >= Double(holdToOpenMs) }
+
+    /// Has the pointer moved far enough from where the button went down for it to be a drag (and not a click)?
+    public func dragDistanceReached(dx: Double, dy: Double) -> Bool { dx * dx + dy * dy >= Double(dragDistance * dragDistance) }
+
+    /// The ways to open the Donut right now, as short phrases ("⌥ Option + seret", "seret lalu tahan 450 ms", "⌃⇧Space"). Empty = none (everything is off).
+    public var openWays: [String] {
+        var w: [String] = []
+        if dragTriggerEnabled {
+            if modifierWorks {
+                let verb = dragButton == .left ? "seret" : "seret \(dragButton.title.lowercased())"
+                w.append(dragModifier == .none ? verb : "\(dragModifier.title) + \(verb)")
+            }
+            if holdToOpenEnabled { w.append("seret lalu tahan \(holdToOpenMs) ms") }
+        }
+        if globalShortcutEnabled { w.append(globalShortcut.symbols) }
+        return w
+    }
 
     /// What a key press does while the Donut is up. Esc always cancels; any other key, Tab included, is left alone unless it is the chosen flip key.
     public func keyAction(code: UInt16) -> GestureKey? {
@@ -131,7 +188,7 @@ public enum DonutCategory: String, CaseIterable, Codable, Sendable {
     public static func of(_ c: FileClass) -> DonutCategory { allCases.first { $0.classes.contains(c) }! }
 
     /// Nothing here exists on disk: only the extension matters to the planner. Two PDFs, because Merge appears only for several.
-    var sampleFiles: [URL] {
+    public var sampleFiles: [URL] {
         let ext = ["foto": "jpg", "video": "mp4", "pdf": "pdf", "dokumen": "docx", "audio": "mp3", "arsip": "zip"][rawValue]!
         let one = URL(fileURLWithPath: "/putaranfile-preview/contoh.\(ext)")
         return self == .pdf ? [one, URL(fileURLWithPath: "/putaranfile-preview/contoh-2.pdf")] : [one]

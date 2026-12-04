@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let model: AppModel
     let donut = DonutController()
     private let trigger = DragTrigger()
+    private let hotkey = GlobalHotkey()
     private let popover = NSPopover()
     private let notifier = Notifier()
     private let controlCenter: ControlCenter
@@ -32,6 +33,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         MainMenu.install(openSettings: #selector(showControlCenter), target: self)
         model.openControlCenter = { [unowned self] in popover.performClose(nil); showControlCenter() }
         model.onSettingsChange = { [unowned self] old, new in settingsChanged(from: old, to: new) }
+        model.onShortcutRecording = { [unowned self] in syncHotkey() }
+        model.testDonut = { [unowned self] in showTestDonut() }
+        hotkey.onPress = { [unowned self] in openFromShortcut() }
         controlCenter.onChange = { [unowned self] in syncDock() }
         popover.contentViewController = NSHostingController(rootView: PopoverView(model: model, jobs: model.jobs))
         model.jobs.onStart = { [unowned self] in Trace.log("job start \($0.title) \($0.input.lastPathComponent)"); notifier.start($0) }
@@ -40,8 +44,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         donut.onChoose = { [unowned self] slice, urls in model.choose(slice, urls) }
         trigger.settings = { [unowned self] in model.settings }
         trigger.isActive = { [unowned self] in donut.isVisible }
-        trigger.onBegin = { [unowned self] p, urls in donut.settings = model.settings; donut.show(at: p, urls: urls) }
+        trigger.onBegin = { [unowned self] p, urls, selection in donut.settings = model.settings; donut.show(at: p, urls: urls, mode: selection ? .gesture : .drag) }
         trigger.onEnd = { [unowned self] in donut.hide() }
+        trigger.onMove = { [unowned self] p in donut.hover(atScreen: p) }
+        trigger.onRelease = { [unowned self] p in donut.activate(atScreen: p) }
+        trigger.onFinderProblem = { [unowned self] f in model.finderNote = f.message; model.refreshFinderAccess() }
         trigger.onEscape = { [unowned self] in donut.hide() }
         trigger.onFlip = { [unowned self] in donut.flip() }
         trigger.onScroll = { [unowned self] dy in donut.scroll(dy) }
@@ -52,6 +59,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { MainActor.assumeIsolated { self?.refreshTrust() } }
         }
         applyLook()
+        Brand.applyDevelopmentIcon()
+        syncHotkey()
+        syncDock()  // "Tampilkan di Dock" also applies to a silent start
         model.syncLaunchAtLogin()
         // a silent start (Launch at Login, `--background`) is the menu bar icon and nothing else; so are the Quick Action's `open -g` start
         // with files and the self-test. Only a manual launch shows the Control Center.
@@ -85,6 +95,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func settingsChanged(from old: AppSettings, to new: AppSettings) {
         if old.appearance != new.appearance { applyLook() }
         if old.showInDock != new.showInDock { syncDock() }
+        if old.globalShortcutEnabled != new.globalShortcutEnabled || old.globalShortcut != new.globalShortcut { syncHotkey() }
+        if old.dragButton != new.dragButton, new.dragButton != .left { model.refreshFinderAccess() }  // those gestures read Finder's selection
+    }
+
+    // MARK: the global shortcut and the interactive Donut
+
+    /// Registers the shortcut when it is on (and not being re-recorded), releases it otherwise. A refusal or a likely collision is said in words.
+    private func syncHotkey() {
+        let s = model.settings
+        guard s.globalShortcutEnabled, !model.shortcutRecording else { hotkey.unregister(); if !model.shortcutRecording { model.shortcutNote = nil }; return }
+        if let f = hotkey.register(s.globalShortcut) {
+            model.shortcutNote = GlobalHotkey.explain(f, s.globalShortcut)
+        } else {
+            model.shortcutNote = SystemShortcuts.conflict(for: s.globalShortcut) ?? s.globalShortcut.knownConflict
+            model.refreshFinderAccess()
+        }
+        Trace.log("hotkey \(s.globalShortcut.text) registered=\(hotkey.registered != nil) note=\(model.shortcutNote ?? "-")")
+    }
+
+    /// The shortcut: what Finder has selected, as a Donut at the pointer. Pressing it again closes it.
+    private func openFromShortcut() {
+        if donut.isVisible { donut.hide(); return }
+        guard FinderSelection.isFrontmost else { model.finderNote = FinderSelection.Failure.notFinder.message; NSSound.beep(); return }
+        Task { @MainActor in
+            switch await FinderSelection.read() {
+            case .success(let urls):
+                model.finderNote = nil
+                donut.settings = model.settings
+                if !donut.show(at: NSEvent.mouseLocation, urls: urls, mode: .pick) { model.finderNote = "Belum ada aksi untuk jenis file ini."; NSSound.beep() }
+            case .failure(let f):
+                model.finderNote = f.message; NSSound.beep(); model.refreshFinderAccess()
+            }
+        }
+    }
+
+    /// "Uji Donut": a sample photo's Donut at the pointer, to try hover, flip and the look without dragging anything. Choosing only shows what would run.
+    private func showTestDonut() {
+        if donut.isVisible { donut.hide(); return }
+        donut.settings = model.settings
+        donut.show(at: NSEvent.mouseLocation, urls: DonutCategory.foto.sampleFiles, mode: .test)
     }
 
     /// Started by the login item? macOS cannot pass arguments to `SMAppService.mainApp`, but the launch Apple Event says so.
@@ -122,6 +172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ n: Notification) {
         trigger.remove()
+        hotkey.unregister()
         model.jobs.cancelAll()
         ProcessRunner.terminateAll()  // nothing may outlive the app
     }

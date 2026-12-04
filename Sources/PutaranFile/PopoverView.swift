@@ -21,6 +21,12 @@ final class AppModel: ObservableObject {
     @Published var tab = Tab.main
     @Published var pending: [URL] = []  // dropped on the Popover, waiting for an action chip
     @Published var loginNote: String?
+    @Published var shortcutNote: String?  // why the global shortcut is not (or only warily) working: taken by another app, a system shortcut…
+    @Published var finderNote: String?  // the last problem reading Finder's selection (permission, nothing selected…)
+    @Published var finderAccess = FinderSelection.Access.undetermined
+    @Published var shortcutRecording = false { didSet { if shortcutRecording != oldValue { onShortcutRecording() } } }  // the old combination is released while a new one is recorded
+    var onShortcutRecording: () -> Void = {}
+    var testDonut: () -> Void = {}  // wired by the AppDelegate: the interactive sample Donut at the pointer
     var openControlCenter: () -> Void = {}  // wired by the AppDelegate: the Popover and the menu bar both open the same window
     var onSettingsChange: (_ old: AppSettings, _ new: AppSettings) -> Void = { _, _ in }  // look, Dock icon: applied by the AppDelegate
     @Published var settings: AppSettings {
@@ -127,6 +133,16 @@ final class AppModel: ObservableObject {
         if settings.launchAtLogin != on { settings.launchAtLogin = on }
     }
 
+    /// Asks macOS (once) whether PutaranFile may read Finder's selection; the system dialog appears only the first time.
+    func requestFinderAccess() {
+        Task {
+            finderAccess = await FinderSelection.access(prompt: true)
+            if finderAccess == .granted { finderNote = nil }
+        }
+    }
+
+    func refreshFinderAccess() { Task { finderAccess = await FinderSelection.access(prompt: false) } }
+
     func askAccessibility() {
         _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
@@ -139,15 +155,15 @@ final class AppModel: ObservableObject {
     }
 }
 
-private func stageLabel(_ s: String) -> String {
+func stageLabel(_ s: String) -> String {
     ["mask": "Mencari objek", "matting": "Memisahkan latar", "encode": "Menyimpan", "download": "Mengunduh"][s] ?? "Memproses"
 }
 
-private func symbol(_ job: Job) -> String {
+func symbol(_ job: Job) -> String {
     job.isIndeterminate ? "arrow.triangle.2.circlepath" : job.media == .video ? "film" : job.media == .photo ? "photo" : "doc"
 }
 
-private func etaText(_ s: TimeInterval) -> String { s >= 90 ? "±\(Int((s / 60).rounded())) mnt" : "±\(max(Int(s.rounded()), 1)) dtk" }
+func etaText(_ s: TimeInterval) -> String { s >= 90 ? "±\(Int((s / 60).rounded())) mnt" : "±\(max(Int(s.rounded()), 1)) dtk" }
 
 struct JobRow: View {
     let job: Job
@@ -441,10 +457,11 @@ struct OutputFolderPicker: View {
 /// Where the disk goes, and the two ways to get it back.
 struct StorageSection: View {
     @ObservedObject var model: AppModel
+    var heading = true  // the Control Center puts it in a titled card instead
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Penyimpanan").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            if heading { Text("Penyimpanan").font(.caption.weight(.semibold)).foregroundStyle(.secondary) }
             if let u = model.usage {
                 Text("PutaranFile memakai \(gb(u.total))" + (u.bundled > 0 ? " di folder data, dan \(gb(u.bundled)) di dalam app" : "")).font(.callout)
                 ForEach([("Konverter filee", u.filee), ("Model Foto (BiRefNet)", u.photoModel), ("Mesin Python (Foto)", u.engine), ("Modul Video (PyTorch, MatAnyone)", u.video)], id: \.0) { r in
@@ -583,7 +600,7 @@ struct PopoverView: View {
             Divider()
             HStack(alignment: .center) {
                 if model.trusted {
-                    Text(model.settings.dragTriggerEnabled ? "Tahan \(model.settings.dragModifier.title) sambil menyeret file untuk membuka Donut." : "Donut dimatikan di Pintasan & Gestur.")
+                    Text(model.settings.openWays.first.map { "Buka Donut: \($0)." } ?? "Donut dimatikan di Pintasan & Gestur.")
                         .font(.caption).foregroundStyle(.secondary)
                 } else {
                     VStack(alignment: .leading, spacing: 4) {

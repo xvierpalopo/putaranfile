@@ -11,6 +11,8 @@ private func pgrep(_ pattern: String) -> [String] {
 
 private let filee = Sidecar.locateFilee()
 private let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+/// The sample images live in `gambar/`, which is git-ignored: a fresh checkout does not have them. Tests that need them are skipped, not failed.
+private let haveSamples = FileManager.default.fileExists(atPath: root.appendingPathComponent("gambar/gambar1.png").path)
 
 /// Real `filee` CLI (tools/filee, installed in M3). Skipped, not failed, on a machine that does not have it.
 @Suite(.serialized, .enabled(if: filee != nil)) struct FileeIntegrationTests {
@@ -34,7 +36,7 @@ private let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath
         }
     }
 
-    @Test @MainActor func convertsARealFileThroughJobCenterAndNeverOverwrites() async throws {
+    @Test(.enabled(if: haveSamples, "gambar/gambar1.png tidak ada (folder gambar/ ada di .gitignore)")) @MainActor func convertsARealFileThroughJobCenterAndNeverOverwrites() async throws {
         let dir = try temp("convert"); defer { try? FileManager.default.removeItem(at: dir) }
         let src = dir.appendingPathComponent("gambar1.png")
         try FileManager.default.copyItem(at: root.appendingPathComponent("gambar/gambar1.png"), to: src)
@@ -56,7 +58,7 @@ private let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath
         #expect(pgrep("[f]ilee-cli.*pf-filee-").isEmpty)
     }
 
-    @Test @MainActor func convertsIntoTheChosenFolderAndLeavesTheSourceFolderUntouched() async throws {
+    @Test(.enabled(if: haveSamples, "gambar/gambar1.png tidak ada (folder gambar/ ada di .gitignore)")) @MainActor func convertsIntoTheChosenFolderAndLeavesTheSourceFolderUntouched() async throws {
         let src = try temp("src"), out = try temp("out")
         defer { try? FileManager.default.removeItem(at: src); try? FileManager.default.removeItem(at: out) }
         let png = src.appendingPathComponent("gambar1.png")

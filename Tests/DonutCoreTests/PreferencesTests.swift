@@ -27,7 +27,7 @@ import Testing
         // new knobs: the old behaviour stays the default
         #expect(!s.launchAtLogin && s.openWindowOnManualLaunch && !s.showInDock && s.closeWindowToTray)
         #expect(s.dragTriggerEnabled && s.dragModifier == .option && s.flipKey == .tab && s.scrollToFlipEnabled)
-        #expect(s.donutSize == .normal && s.glassClarity == .bening && s.accent == .navy && s.appearance == .sistem && s.layout.isDefault)
+        #expect(s.donutSize == .normal && s.glassClarity == .bening && s.accent == .ungu && s.appearance == .sistem && s.layout.isDefault)
 
         // saving the migrated settings must not lose either generation
         s.save(d)
@@ -39,7 +39,7 @@ import Testing
         var s = AppSettings()
         s.launchAtLogin = true; s.openWindowOnManualLaunch = false; s.showInDock = true; s.closeWindowToTray = false
         s.dragTriggerEnabled = false; s.dragModifier = .controlOption; s.flipKey = .none; s.scrollToFlipEnabled = false
-        s.donutSize = .besar; s.glassClarity = .seimbang; s.accent = .ungu; s.appearance = .gelap
+        s.donutSize = .besar; s.glassClarity = .seimbang; s.accent = .biru; s.appearance = .gelap
         s.layout.setHidden("convert-pdf", true, in: .foto)
         s.save(d)
         #expect(AppSettings.load(d) == s)
@@ -130,6 +130,8 @@ import Testing
         #expect(Set(AccentChoice.allCases.map { $0.rgb(dark: false) }).count == AccentChoice.allCases.count)
         #expect(Set(AccentChoice.allCases.map { $0.rgb(dark: true) }).count == AccentChoice.allCases.count)
         #expect(AccentChoice.navy.rgb(dark: false) != AccentChoice.navy.rgb(dark: true))  // navy is unreadable on a dark window as it is
+        #expect(AccentChoice.ungu.rgb(dark: false) == 0x7D39EE && AccentChoice.ungu.rgb(dark: true) == 0xAE84F4)  // the logo's purple, same as Windows
+        #expect(AccentChoice.allCases.first == .ungu && AppSettings().accent == .ungu)
     }
 
     // MARK: Donut layout per category

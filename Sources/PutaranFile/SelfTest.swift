@@ -194,6 +194,31 @@ enum SelfTest {
     /// the Donut page's customised layout and the clarity choices are shown through `LiveDonut` with throwaway settings.
     static func controlCenterShots(_ out: URL, model: AppModel, jobs: JobCenter) async {
         model.showQuickSetup = false; model.pending = []; model.tab = .main
+        // brand: the logo must load (a missing file would leave empty squares in the sidebar and About), the menu-bar glyph must be a template of real size
+        check((Brand.logo?.size.width ?? 0) > 0, "logo loads (\(Int(Brand.logo?.size.width ?? 0)) pt)")
+        let glyph = DonutGlyph.menuBarImage()
+        check(glyph.isTemplate && glyph.size.width >= 16 && glyph.size.height >= 16, "menu-bar glyph is a template image \(Int(glyph.size.width))x\(Int(glyph.size.height))")
+        check(!DonutGlyph.paths(in: CGRect(x: 0, y: 0, width: 18, height: 18)).isEmpty, "glyph has paths")
+        check(AccentChoice.ungu.color != AccentChoice.navy.color && AppSettings().accent == .ungu, "default accent is purple")
+        // global shortcut: a real Carbon registration, a real key event reaching the handler, then the same combination refused the second time
+        // (the app has one GlobalHotkey; a second instance in a test installs its own handler, which would swallow the press, so it comes last)
+        do {
+            let a = GlobalHotkey()
+            check(a.register(.default) == nil, "\(Shortcut.default.text) registers with the system")
+            var pressed = 0
+            a.onPress = { pressed += 1 }
+            let src = CGEventSource(stateID: .hidSystemState)
+            for down in [true, false] {
+                let e = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(Shortcut.default.keyCode), keyDown: down)
+                e?.flags = [.maskControl, .maskShift]; e?.post(tap: .cghidEventTap)
+            }
+            await wait(0.6)
+            check(pressed == 1, "a real \(Shortcut.default.text) key event reaches the handler (\(pressed) press)")
+            check(GlobalHotkey().register(.default) == .taken, "the same combination registered twice is refused as taken")
+            a.unregister()
+            check(a.registered == nil, "unregister releases it")
+            print("INFO  system conflict for \(Shortcut.default.text): \(SystemShortcuts.conflict(for: .default) ?? "none")")
+        }
         for dark in [false, true] {
             for tab in CCTab.allCases {
                 let host = NSHostingView(rootView: ControlCenterView(model: model, jobs: jobs, tab: tab))
@@ -204,6 +229,21 @@ enum SelfTest {
                 await wait(0.7)
                 shot(w, to: out.appendingPathComponent("control_\(tab.rawValue)_\(dark ? "dark" : "light").png"), "control center \(tab.rawValue)")
                 w.orderOut(nil)
+            }
+        }
+        // every page in full height (the window is as tall as the page): what sits below the fold must not clip or overlap either
+        if ProcessInfo.processInfo.environment["PUTARANFILE_TALL"] != nil {
+            for dark in [false, true] {
+                for tab in CCTab.allCases {
+                    let host = NSHostingView(rootView: ControlCenterView(model: model, jobs: jobs, tab: tab))
+                    let sc = NSScreen.screens[0].frame
+                    let w = NSWindow(contentRect: NSRect(x: 40, y: sc.maxY - 1800, width: 1020, height: 1800), styleMask: .borderless, backing: .buffered, defer: false)
+                    w.isReleasedWhenClosed = false; w.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); w.contentView = host; w.level = .floating
+                    w.orderFrontRegardless()
+                    await wait(0.8)
+                    shot(w, to: out.appendingPathComponent("tall_\(tab.rawValue)_\(dark ? "dark" : "light").png"), "tall \(tab.rawValue)")
+                    w.orderOut(nil)
+                }
             }
         }
         // Donut editor with a customised layout, and the two glass clarities on the same backdrop
@@ -218,6 +258,18 @@ enum SelfTest {
             w.orderOut(nil)
         }
         check(custom.layout.apply(DonutCategory.foto.editorSlices(side: .a, settings: custom), in: .foto).map(\.id).first == "convert-webp", "customised layout reaches the preview")
+        // an open, idle Control Center must cost nothing: every page built, nothing animating, no timer
+        do {
+            let host = NSHostingView(rootView: ControlCenterView(model: model, jobs: jobs, tab: .home))
+            let w = NSWindow(contentRect: NSRect(x: 60, y: 80, width: 1020, height: 660), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+            w.titlebarAppearsTransparent = true; w.titleVisibility = .hidden; w.isReleasedWhenClosed = false; w.contentView = host; w.level = .floating
+            w.orderFrontRegardless()
+            await wait(2.5)  // pages pre-build one after another
+            jobs.cancelAll(); await wait(1.5)  // a running job ticks the ETA once a second, on purpose; idle means no job
+            let c0 = cpu(); await wait(4.0); let used = cpu() - c0
+            check(used < 0.04, String(format: "idle Control Center: %.1f ms CPU over 4 s (%.2f%%)", used * 1000, used / 4 * 100))
+            w.orderOut(nil)
+        }
     }
 
     static func snap(_ d: DonutController, to url: URL) {

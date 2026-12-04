@@ -35,6 +35,11 @@ else
   cp -R "$SRC/smart_rembg" "$APP/Contents/Resources/smart-rembg/smart_rembg"
   find "$APP/Contents/Resources/smart-rembg" \( -name __pycache__ -o -name '*.pyc' \) -prune -exec rm -rf {} +
 fi
+# the logo: AppIcon.icns is the Dock/Finder icon, logo.png the sidebar header and the About card (rebuild both with scripts/make-macos-icons.sh)
+for f in AppIcon.icns logo.png; do
+  [ -f "$ROOT/assets/macos/$f" ] || { echo "missing assets/macos/$f: run scripts/make-macos-icons.sh" >&2; exit 1; }
+  cp "$ROOT/assets/macos/$f" "$APP/Contents/Resources/$f"
+done
 for f in LICENSE THIRD-PARTY-NOTICES.md; do if [ -f "$ROOT/$f" ]; then cp "$ROOT/$f" "$APP/Contents/Resources/$f"; fi; done
 
 cat > "$APP/Contents/Info.plist" <<PLIST
@@ -45,11 +50,13 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleDisplayName</key><string>PutaranFile</string>
   <key>CFBundleIdentifier</key><string>app.putaranfile</string>
   <key>CFBundleExecutable</key><string>PutaranFile</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$BUILD</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
+  <key>NSAppleEventsUsageDescription</key><string>PutaranFile membaca file yang sedang terpilih di Finder untuk membuka Donut dengan pintasan keyboard atau klik tengah/kanan. Tidak ada yang diubah di Finder.</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>CFBundleURLTypes</key><array><dict>
     <key>CFBundleURLName</key><string>app.putaranfile.removebg</string>

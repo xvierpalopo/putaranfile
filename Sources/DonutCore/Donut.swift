@@ -83,10 +83,11 @@ public struct DonutState: Equatable, Sendable {
     public var panelOnScreen: Bool { isVisible || !appear.isSettled }
     public var needsFrames: Bool { !appear.isSettled || !flip.isSettled || !hoverT.isSettled }
 
-    public mutating func show(media: Media?, fileCount: Int) {
+    /// `side`: the face it opens on (Pengaturan > Sisi awal). It starts there already turned, so there is no flip to watch.
+    public mutating func show(media: Media?, fileCount: Int, side start: Side = .a) {
         isVisible = true; self.media = media; self.fileCount = fileCount
-        side = .a; hover = nil; hoverT = Spring(value: 0, target: 0); flipCooldown = 0
-        flip = Spring(value: 0, target: 0)
+        side = start; hover = nil; hoverT = Spring(value: 0, target: 0); flipCooldown = 0
+        flip = Spring(value: Double(start.rawValue), target: Double(start.rawValue))
         appear.target = 1
     }
 

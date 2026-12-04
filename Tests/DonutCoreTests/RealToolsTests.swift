@@ -17,6 +17,8 @@ private func busy() -> [String] { pgrep("[p]f-real-") }
 private let ready = Sidecar.locateFilee() != nil && Sidecar.locateFFmpeg() != nil
 private let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
 private let fm = FileManager.default
+/// The sample images live in `gambar/`, which is git-ignored: a fresh checkout does not have them. Tests that need them are skipped, not failed.
+private let haveSamples = FileManager.default.fileExists(atPath: root.appendingPathComponent("gambar/gambar1.png").path)
 
 private func size(_ u: URL) -> Int { (try? fm.attributesOfItem(atPath: u.path)[.size] as? Int) ?? -1 }
 private func head(_ p: String, _ n: Int = 8) -> Data { (try? Data(contentsOf: URL(fileURLWithPath: p)))?.prefix(n) ?? Data() }
@@ -74,7 +76,7 @@ private func probe(_ u: URL, _ entries: String) -> [String] {
 
     // MARK: Kompres
 
-    @Test func photoLevelsOrderRingan_Seimbang_Kuat_AndTheOriginalIsUntouched() async throws {
+    @Test(.enabled(if: haveSamples, "gambar/gambar1.png tidak ada (folder gambar/ ada di .gitignore)")) func photoLevelsOrderRingan_Seimbang_Kuat_AndTheOriginalIsUntouched() async throws {
         defer { try? fm.removeItem(at: dir) }
         for ext in ["png", "jpg"] {  // PNG: ffmpeg (palette). JPG: filee --quality
             let src = try copy("gambar1." + ext, from: root.appendingPathComponent("gambar/gambar1.\(ext)"))
@@ -167,7 +169,7 @@ private func probe(_ u: URL, _ entries: String) -> [String] {
         }
     }
 
-    @Test func pdfCompressGivesAValidSmallerPdfAndTheOriginalSurvives() async throws {
+    @Test(.enabled(if: haveSamples, "gambar/gambar1.png tidak ada (folder gambar/ ada di .gitignore)")) func pdfCompressGivesAValidSmallerPdfAndTheOriginalSurvives() async throws {
         defer { try? fm.removeItem(at: dir) }
         let png = try copy("gambar1.png", from: root.appendingPathComponent("gambar/gambar1.png"))
         let pdf = (try await run([png], .convert("pdf"), out: "mk")).outputs[0]

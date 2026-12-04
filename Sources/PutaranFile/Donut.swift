@@ -29,7 +29,7 @@ struct DonutContent: View {
     @ObservedObject var m: DonutModel
     private let c = DonutGeometry.size / 2
 
-    private func face(_ slices: [Slice], active: Bool) -> some View {
+    func face(_ slices: [Slice], active: Bool) -> some View {
         let r = DonutGeometry.radii(count: slices.count), rMid = (r.inner + r.outer) / 2
         return ZStack {
             ForEach(Array(slices.enumerated()), id: \.element.id) { i, s in
@@ -137,6 +137,9 @@ final class DonutRootView: NSView {
     var onDrop: (NSPoint, [URL]) -> Bool = { _, _ in false }
     var onEnd: () -> Void = {}
     var onScroll: (Double) -> Void = { _ in }
+    /// Only set while the Donut is open without a drag (shortcut, "Uji Donut"): the pointer moves over it and a click picks a slice.
+    var onHover: ((NSPoint) -> Void)?
+    var onClick: ((NSPoint) -> Void)?
 
     init(model: DonutModel) {
         labels = NSHostingView(rootView: DonutContent(m: model))
@@ -148,8 +151,14 @@ final class DonutRootView: NSView {
         blur.alphaValue = frost  // appearance follows the system (or the Tampilan setting): a light frost in light mode, a dark one in dark mode
         for v in [blur, metal, labels] { v.frame = bounds; v.autoresizingMask = [.width, .height]; addSubview(v) }
         registerForDraggedTypes([.fileURL])
+        // always-active: the panel never becomes key (the app stays in the background), but the pointer over it must still hover and click
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect], owner: self, userInfo: nil))
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    override func mouseMoved(with e: NSEvent) { onHover?(NSEvent.mouseLocation) }
+    override func mouseDown(with e: NSEvent) { if let onClick { onClick(NSEvent.mouseLocation) } else { super.mouseDown(with: e) } }
+    override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
 
     func setClarity(_ c: GlassClarity) {
         blur.material = c == .bening ? .underWindowBackground : .hudWindow
@@ -178,7 +187,14 @@ final class DonutRootView: NSView {
 /// no link, no timer and no draw call: pointer moves draw exactly one frame each.
 @MainActor
 final class DonutController: NSObject {
+    /// How the Donut was opened: `drag` = files being dragged (it is the drop target); `gesture` = middle/right button held down (releasing chooses);
+    /// `pick` = by the global shortcut (a click chooses); `test` = "Uji Donut" (a click only shows what would have happened).
+    enum Mode { case drag, gesture, pick, test }
+
     var onChoose: (Slice, [URL]) -> Void = { _, _ in }
+    private(set) var mode = Mode.drag
+    private var outsideClicks: Any?
+    private var outsideMoves: Any?
     var settings = AppSettings()
     private(set) var state = DonutState()
     private let model = DonutModel()
@@ -219,10 +235,10 @@ final class DonutController: NSObject {
 
     /// False (and no Donut) when nothing in `urls` is something this app can act on.
     @discardableResult
-    func show(at cursor: NSPoint, urls: [URL]) -> Bool {
+    func show(at cursor: NSPoint, urls: [URL], mode: Mode = .drag) -> Bool {
         let a = SlicePlanner.slices(side: .a, files: urls, settings: settings), b = SlicePlanner.slices(side: .b, files: urls, settings: settings)
         guard !a.isEmpty else { return false }
-        self.urls = urls; holding = false; model.confirm = nil
+        self.urls = urls; holding = false; model.confirm = nil; self.mode = mode
         let n = urls.count
         let kinds = Set(urls.compactMap(MediaKind.of))
         let noun = Set(urls.compactMap(FileClass.of)).count == 1 ? (SlicePlanner.primaryClass(of: urls)?.noun ?? "file") : "file"
@@ -235,8 +251,10 @@ final class DonutController: NSObject {
         }
         panel.setFrameOrigin(o)
         renderer?.uniforms.light = SIMD2(-50, 70)
-        mutate { $0.show(media: kinds.count == 1 ? kinds.first : nil, fileCount: n) }
-        Trace.log("donut show files=\(n) A=\(a.map(\.title)) B=\(b.map(\.title))")
+        let start: Side = settings.startSide == .b && !b.isEmpty ? .b : .a  // a face that is empty cannot be the start
+        mutate { $0.show(media: kinds.count == 1 ? kinds.first : nil, fileCount: n, side: start) }
+        if mode == .pick || mode == .test { beginInteractive() }
+        Trace.log("donut show mode=\(mode) side=\(start) files=\(n) A=\(a.map(\.title)) B=\(b.map(\.title))")
         return true
     }
 
@@ -277,17 +295,61 @@ final class DonutController: NSObject {
 
     private func drop(at p: NSPoint, urls: [URL]) -> Bool {
         guard !holding, let i = sliceIndex(at: p), slices[i].enabled, !urls.isEmpty else { return false }
+        return choose(i, urls)
+    }
+
+    /// Runs slice `i` on `urls` (or, in the test Donut, only says so) and keeps the Donut a moment on its confirmation.
+    @discardableResult
+    private func choose(_ i: Int, _ urls: [URL]) -> Bool {
+        guard !holding, slices.indices.contains(i), slices[i].enabled, !urls.isEmpty else { return false }
         let chosen = slices[i]
-        Trace.log("donut drop slice=\(chosen.title) files=\(urls.map(\.lastPathComponent))")
-        onChoose(chosen, urls)
+        Trace.log("donut choose mode=\(mode) slice=\(chosen.title) files=\(urls.map(\.lastPathComponent))")
         // the job runs without the Donut, so say so before it fades: the label, the menu bar ring and a notification follow
-        holding = true; model.confirm = "Memproses \(chosen.title)…"; panel.ignoresMouseEvents = true
+        if mode == .test { model.confirm = "Uji coba: \(chosen.title)" } else { onChoose(chosen, urls); model.confirm = "Memproses \(chosen.title)…" }
+        holding = true; panel.ignoresMouseEvents = true
         mutate { $0.cancelHide() }  // the global mouse-up already started fading the Donut out
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
             guard let self else { return }
             holding = false; panel.ignoresMouseEvents = false; hide()
         }
         return true
+    }
+
+    // MARK: pointer without a drag (middle/right button, shortcut, test)
+
+    /// The pointer in the 320-point ring space the slices are laid out in, from a point on the screen.
+    func ringPoint(screen p: NSPoint) -> NSPoint {
+        DonutRootView.unscale(root.convert(panel.convertPoint(fromScreen: p), from: nil), centre: root.bounds.midX, by: root.scale)
+    }
+
+    /// Hover the slice under a screen point (a middle/right gesture in progress, or the pointer over a picked Donut).
+    func hover(atScreen p: NSPoint) { if state.isVisible, !holding { _ = pointer(ringPoint(screen: p)) } }
+
+    /// The gesture's button went up, or the Donut was clicked: run the slice under the pointer, or just close.
+    func activate(atScreen p: NSPoint) {
+        guard state.isVisible, !holding else { return }
+        if let i = sliceIndex(at: ringPoint(screen: p)), choose(i, urls) { return }
+        hide()
+    }
+
+    /// Opened by the shortcut or "Uji Donut": the pointer hovers, a click chooses, a click outside closes. The monitors live exactly as long as the Donut is up.
+    private func beginInteractive() {
+        endInteractive()
+        root.onHover = { [weak self] p in MainActor.assumeIsolated { self?.hover(atScreen: p) } }
+        root.onClick = { [weak self] p in MainActor.assumeIsolated { self?.activate(atScreen: p) } }
+        // events for other apps' windows (and the desktop): this app never sees them as its own
+        outsideMoves = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak self] _ in
+            MainActor.assumeIsolated { self?.hover(atScreen: NSEvent.mouseLocation) }
+        }
+        outsideClicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
+            MainActor.assumeIsolated { self?.activate(atScreen: NSEvent.mouseLocation) }
+        }
+    }
+
+    private func endInteractive() {
+        root.onHover = nil; root.onClick = nil
+        [outsideMoves, outsideClicks].compactMap { $0 }.forEach(NSEvent.removeMonitor)
+        outsideMoves = nil; outsideClicks = nil
     }
 
     // MARK: animation
@@ -300,6 +362,7 @@ final class DonutController: NSObject {
         if state.side != before.side { Trace.log("donut side=\(state.side == .a ? "A" : "B")") }
         if state.hover != before.hover { Trace.log("donut hover=\(state.hover.map { "\($0)" } ?? "-")") }
         if state.isVisible != before.isVisible { Trace.log("donut visible=\(state.isVisible)") }
+        if before.isVisible && !state.isVisible { endInteractive(); mode = .drag }
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { state.settleNow() }
         guard state != before else { return false }
         apply()
