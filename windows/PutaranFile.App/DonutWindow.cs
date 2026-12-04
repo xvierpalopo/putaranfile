@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using PutaranFile.Core;
@@ -17,6 +18,7 @@ sealed class DonutWindow : Window
     [DllImport("user32.dll")] static extern int SetWindowRgn(IntPtr h, IntPtr rgn, bool redraw);
 
     public DonutView View { get; } = new();
+    readonly Viewbox _box = new() { Stretch = Stretch.Uniform };
     public event Action<Slice, IReadOnlyList<string>>? Chosen;
     IReadOnlyList<string> _files = Array.Empty<string>();
     DateTime _lastFlip = DateTime.MinValue;
@@ -24,7 +26,7 @@ sealed class DonutWindow : Window
     public DonutWindow()
     {
         WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; Topmost = true; ShowInTaskbar = false; ShowActivated = false;
-        ResizeMode = ResizeMode.NoResize; Width = Height = DonutView.Size; Content = View; AllowDrop = true;
+        ResizeMode = ResizeMode.NoResize; Width = Height = DonutView.Size; _box.Child = View; Content = _box; AllowDrop = true;  // the Viewbox scales the ring for Kecil / Besar
         View.Chosen += (s, dropped) => Chosen?.Invoke(s, dropped is { Length: > 0 } ? dropped : _files);  // what was really dropped wins over what Explorer said was selected
         SourceInitialized += (_, _) => { Win32.MakeNoActivate(this); if (Environment.GetEnvironmentVariable("PUTARANFILE_NOBLUR") != "1") Win32.EnableBlur(this, 0x08FFFFFF); };
     }
@@ -37,8 +39,11 @@ sealed class DonutWindow : Window
         _files = files;
         if (!View.Load(files, s)) return false;
         var hwnd = new WindowInteropHelper(this).EnsureHandle();
-        var scale = Math.Max(Win32.GetDpiForWindow(hwnd), 96u) / 96.0;
+        var k = s.DonutSize.Scale();
+        Width = Height = DonutView.Size * k;
+        var scale = Math.Max(Win32.GetDpiForWindow(hwnd), 96u) / 96.0 * k;  // pixels per ring unit: DPI times the size setting
         int px = (int)Math.Round(DonutView.Size * scale);
+        if (Environment.GetEnvironmentVariable("PUTARANFILE_NOBLUR") != "1") Win32.EnableBlur(this, Tint(s));
         // the ring's centre, not the window's, sits under the cursor
         int x = screenX - (int)Math.Round(DonutView.CenterX * scale), y = screenY - (int)Math.Round(DonutView.CenterY * scale);
         if (!IsVisible) Show();
@@ -47,6 +52,9 @@ sealed class DonutWindow : Window
         View.Appear();
         return true;
     }
+
+    /// <summary>Backdrop tint 0xAABBGGRR: nearly nothing for Bening; a visible but still see-through ground for Seimbang.</summary>
+    static uint Tint(AppSettings s) => s.GlassClarity == GlassClarity.Bening ? 0x08FFFFFFu : Theme.Light ? 0x50FFFFFFu : 0x60101018u;
 
     void ApplyRegion(IntPtr hwnd, double scale)
     {

@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using PutaranFile.Core;
 
 namespace PutaranFile.App;
 
@@ -9,7 +10,7 @@ static class Win32
 {
     public const int GWL_EXSTYLE = -20, WS_EX_NOACTIVATE = 0x08000000, WS_EX_TOOLWINDOW = 0x80, WS_EX_TRANSPARENT = 0x20;
     public const int WH_KEYBOARD_LL = 13, WH_MOUSE_LL = 14, WM_LBUTTONDOWN = 0x201, WM_LBUTTONUP = 0x202, WM_MOUSEMOVE = 0x200, WM_MOUSEWHEEL = 0x20A, WM_KEYDOWN = 0x100, WM_SYSKEYDOWN = 0x104;
-    public const int VK_CONTROL = 0x11, VK_TAB = 0x09, VK_ESCAPE = 0x1B;
+    public const int VK_CONTROL = 0x11, VK_SHIFT = 0x10, VK_MENU = 0x12, VK_TAB = 0x09, VK_ESCAPE = 0x1B;
     public static readonly IntPtr HWND_TOPMOST = new(-1);
     public const uint SWP_NOACTIVATE = 0x10, SWP_SHOWWINDOW = 0x40, SWP_NOSIZE = 0x1;
 
@@ -64,6 +65,17 @@ static class Win32
         catch (Exception e) when (e is EntryPointNotFoundException or DllNotFoundException or COMException) { }
     }
 
+    /// <summary>Dark title bar for a dark window (Windows 10 1809+ / 11; attribute 20, 19 on the oldest builds). Best-effort.</summary>
+    public static void UseDarkTitleBar(Window w, bool dark)
+    {
+        try
+        {
+            var h = new WindowInteropHelper(w).EnsureHandle(); var v = dark ? 1 : 0;
+            if (DwmSetWindowAttribute(h, 20, ref v, sizeof(int)) != 0) DwmSetWindowAttribute(h, 19, ref v, sizeof(int));
+        }
+        catch (Exception e) when (e is EntryPointNotFoundException or DllNotFoundException) { }
+    }
+
     /// <summary>Windows 11: round corners of the popover window.</summary>
     public static void RoundCorners(Window w)
     {
@@ -72,5 +84,7 @@ static class Win32
     }
 
     public static bool CtrlDown => (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+    /// <summary>The modifier keys held right now (the drag trigger compares them with the user's choice).</summary>
+    public static HeldKeys Held => (CtrlDown ? HeldKeys.Control : 0) | ((GetAsyncKeyState(VK_MENU) & 0x8000) != 0 ? HeldKeys.Alt : 0) | ((GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0 ? HeldKeys.Shift : 0);
     public static string ClassOf(IntPtr h) { var sb = new System.Text.StringBuilder(64); GetClassName(h, sb, sb.Capacity); return sb.ToString(); }
 }

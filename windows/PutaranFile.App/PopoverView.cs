@@ -21,6 +21,7 @@ sealed class PopoverView : Border
     public Func<Window?> Owner { get; set; } = () => null;
     public Action? Quit { get; set; }
     public Action<bool>? Modal { get; set; }  // a native dialog is open: the popover must not close itself when it loses focus
+    public Action? OpenControlCenter { get; set; }
     bool _live;
 
     public PopoverView(AppModel m)
@@ -37,11 +38,12 @@ sealed class PopoverView : Border
 
     public void Rebuild()
     {
+        Background = Theme.Panel; BorderBrush = Theme.Line;  // Tampilan can change light/dark and the accent at any time
         _body.Children.Clear();
         if (!_m.ShowQuickSetup)
             _body.Children.Add(Ui.Stack(Ui.Segments(new[] { ("Utama", Tab.Main), ("Pengaturan", Tab.Settings) }, Current, t => { Current = t; if (t == Tab.Settings) _m.RefreshUsage(); Rebuild(); })).Pad(0, 0, 0, 12));
         if (_m.ShowQuickSetup) _body.Children.Add(QuickSetup());
-        else if (Current == Tab.Main) MainTab();
+        else if (Current == Tab.Main) MainTab(_body);
         else SettingsTab();
         _body.Children.Add(Footer());
     }
@@ -52,14 +54,18 @@ sealed class PopoverView : Border
     {
         var row = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
         var quit = Ui.Button("Keluar", () => Quit?.Invoke()); DockPanel.SetDock(quit, Dock.Right); row.Children.Add(quit);
-        row.Children.Add(Ui.Text("Tahan Ctrl sambil menyeret file dari Explorer untuk membuka Donut.", 11, Theme.Dim, wrap: true));
-        return Ui.Stack(new Shapes.Rectangle { Height = 1, Fill = Theme.Line, Margin = new Thickness(0, 4, 0, 8) }, row);
+        var s = _m.Settings;
+        row.Children.Add(Ui.Text(s.DragTriggerEnabled ? $"Tahan {s.DragModifier.Title()} sambil menyeret file dari Explorer untuk membuka Donut." : "Donut dimatikan di Pintasan & Gestur.", 11, Theme.Dim, wrap: true));
+        var full = Ui.Button("Buka Pengaturan Lengkap…", () => OpenControlCenter?.Invoke()).Stretch().Pad(0, 8, 0, 0);
+        return Ui.Stack(new Shapes.Rectangle { Height = 1, Fill = Theme.Line, Margin = new Thickness(0, 4, 0, 8) }, row, full);
     }
 
     // ---- Utama
 
-    void MainTab()
+    /// <summary>The home page: setup card, duplicate notice, drop zone, queue and Terakhir. The popover shows 4 recent rows, the Control Center more.</summary>
+    internal void MainTab(Panel into, int recentRows = 4)
     {
+        var _body = into;
         if (!_m.Status.Ready || _m.SetupRunning || _m.SetupPhase is AppModel.Phase.Failed or AppModel.Phase.Cancelled) _body.Children.Add(SetupCard());
         if (_m.Duplicates.Count > 0)  // after an upgrade: offered once, never done behind the user's back
         {
@@ -87,11 +93,11 @@ sealed class PopoverView : Border
             foreach (var r in recent) list.Children.Add(RecentRow(r));
             _body.Children.Add(Ui.Stack(Ui.Text("Terakhir", 11.5, Theme.Dim, FontWeights.SemiBold).Pad(0, 0, 0, 6),
                 // explicit height (a ScrollViewer has none of its own): 4 whole rows, more scroll
-                new ScrollViewer { Content = list, Height = Math.Min(recent.Count, 4) * RowHeight, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }));
+                new ScrollViewer { Content = list, Height = Math.Min(recent.Count, recentRows) * RowHeight, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }));
         }
     }
 
-    UIElement SetupCard()
+    internal UIElement SetupCard()
     {
         var s = new StackPanel();
         s.Children.Add(Ui.Text($"Siapkan PutaranFile · {_m.Settings.Profile.Title()}", 12, Theme.Text, FontWeights.SemiBold).Pad(0, 0, 0, 6));
@@ -238,7 +244,7 @@ sealed class PopoverView : Border
 
     // ---- Pengaturan
 
-    UIElement OutputFolder()
+    internal UIElement OutputFolder()
     {
         var s = new StackPanel();
         s.Children.Add(Ui.Segments(new[] { ("Folder yang sama", false), ("Folder khusus", true) }, _m.Settings.OutputFolder is not null, custom =>
@@ -259,7 +265,7 @@ sealed class PopoverView : Border
         Modal?.Invoke(false);
     }
 
-    UIElement Level<T>(string title, IEnumerable<(string, T)> options, T current, Action<AppSettings, T> set, string? hint = null) where T : notnull =>
+    internal UIElement Level<T>(string title, IEnumerable<(string, T)> options, T current, Action<AppSettings, T> set, string? hint = null) where T : notnull =>
         Ui.Section(title, Ui.Segments(options, current, v => _m.Edit(s => set(s, v))), hint is null ? new Border() : Ui.Text(hint, 11, Theme.Dim, wrap: true).Pad(0, 6, 0, 0));
 
     void SettingsTab()
@@ -288,15 +294,15 @@ sealed class PopoverView : Border
         _body.Children.Add(Ui.Text("Seret tetap satu langkah: pengaturan ini hanya menentukan nilai bawaan di baliknya.", 10.5, Theme.Faint, wrap: true).Pad(0, 10, 0, 0));
     }
 
-    static string EdgeHint(EdgeMode e) => e switch { EdgeMode.Halus => "Tepi lembut. Untuk rambut dan bulu.", EdgeMode.Standar => "Seimbang. Cocok untuk kebanyakan foto.", _ => "Tepi rapat tanpa sisa latar. Untuk produk bertepi tegas." };
-    static string CompressHint(CompressLevel c) => c switch
+    internal static string EdgeHint(EdgeMode e) => e switch { EdgeMode.Halus => "Tepi lembut. Untuk rambut dan bulu.", EdgeMode.Standar => "Seimbang. Cocok untuk kebanyakan foto.", _ => "Tepi rapat tanpa sisa latar. Untuk produk bertepi tegas." };
+    internal static string CompressHint(CompressLevel c) => c switch
     {
         CompressLevel.Ringan => "Kualitas tinggi, ukuran turun halus. Nyaris tak terlihat bedanya.", CompressLevel.Seimbang => "Terbaik untuk sehari-hari: ukuran turun jauh, kualitas tetap enak dilihat.",
         _ => "Sekecil mungkin untuk kirim lewat chat atau unggah. Detail halus bisa berkurang.",
     };
 
     /// <summary>Kelola Penyimpanan: what the runtime uses, and the two things to throw away.</summary>
-    UIElement Storage_()
+    internal UIElement Storage_()
     {
         var s = new StackPanel();
         if (_m.Usage is { } u)
@@ -332,7 +338,7 @@ sealed class PopoverView : Border
 
     // ---- First-Run Quick Setup
 
-    UIElement QuickSetup()
+    internal UIElement QuickSetup()
     {
         var s = _m.Settings;
         var root = new StackPanel();
@@ -348,20 +354,7 @@ sealed class PopoverView : Border
         root.Children.Add(Card("Perangkat dan akselerasi", hw));
 
         // 2. engine package
-        var pk = new StackPanel();
-        foreach (var p in Enum.GetValues<StorageProfile>())
-        {
-            var pp = p; var on = s.Profile == pp;
-            var row = new StackPanel { Orientation = Orientation.Horizontal };
-            var text = Ui.Stack(Ui.Text($"{pp.Title()} · {ProfileState(pp)}", 12.5, Theme.Text, on ? FontWeights.SemiBold : null), Ui.Text(pp.Detail(), 11, Theme.Dim, wrap: true));
-            text.MaxWidth = 280;
-            row.Children.Add(Ui.Text(on ? "◉" : "○", 14, on ? Theme.Accent : Theme.Dim).Pad(0, 0, 8, 0)); row.Children.Add(text);
-            var b = new Button { Content = row, Background = Brushes.Transparent, BorderThickness = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(0, 4, 0, 4), Cursor = System.Windows.Input.Cursors.Hand };
-            b.Click += (_, _) => _m.Edit(x => x.Profile = pp);
-            pk.Children.Add(b);
-        }
-        if (Runtime.FreeBytes(Runtime.Home()) is { } free) pk.Children.Add(Ui.Text($"Ruang kosong: {Bytes.Format(free)}", 10.5, Theme.Faint).Pad(0, 4, 0, 0));
-        root.Children.Add(Card("Paket engine (hemat penyimpanan)", pk));
+        root.Children.Add(Card("Paket engine (hemat penyimpanan)", ProfilePicker()));
 
         // 3. the four main settings
         var main = new StackPanel();
@@ -386,8 +379,28 @@ sealed class PopoverView : Border
         return root;
     }
 
+    /// <summary>The three engine packages as radio rows (Quick Setup and the Control Center's Engine page).</summary>
+    internal UIElement ProfilePicker()
+    {
+        var s = _m.Settings;
+        var pk = new StackPanel();
+        foreach (var p in Enum.GetValues<StorageProfile>())
+        {
+            var pp = p; var on = s.Profile == pp;
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            var text = Ui.Stack(Ui.Text($"{pp.Title()} · {ProfileState(pp)}", 12.5, Theme.Text, on ? FontWeights.SemiBold : null), Ui.Text(pp.Detail(), 11, Theme.Dim, wrap: true));
+            text.MaxWidth = 280;
+            row.Children.Add(Ui.Text(on ? "◉" : "○", 14, on ? Theme.Accent : Theme.Dim).Pad(0, 0, 8, 0)); row.Children.Add(text);
+            var b = new Button { Content = row, Background = Brushes.Transparent, BorderThickness = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(0, 4, 0, 4), Cursor = System.Windows.Input.Cursors.Hand };
+            b.Click += (_, _) => _m.Edit(x => x.Profile = pp);
+            pk.Children.Add(b);
+        }
+        if (Runtime.FreeBytes(Runtime.Home()) is { } free) pk.Children.Add(Ui.Text($"Ruang kosong: {Bytes.Format(free)}", 10.5, Theme.Faint).Pad(0, 4, 0, 0));
+        return pk;
+    }
+
     /// <summary>"Siap Pakai (Bundled)" when the app package covers the profile (nothing to download), "Terpasang" for an earlier install, else what it would download.</summary>
-    static string ProfileState(StorageProfile p)
+    internal static string ProfileState(StorageProfile p)
     {
         var st = Setup.Status(p);
         if (st.Ready) return st.Items.All(i => i.Bundled) ? "Siap Pakai (Bundled)" : "Terpasang";
@@ -395,7 +408,7 @@ sealed class PopoverView : Border
     }
 
     /// <summary>Optional: the Full package ships PyTorch for the CPU; an NVIDIA GPU runs the video model much faster on CUDA (a ±2,7 GB download into app data).</summary>
-    StackPanel CudaUpgrade() => Ui.Stack(
+    internal StackPanel CudaUpgrade() => Ui.Stack(
         Ui.Text("PC ini punya GPU NVIDIA. Video berjalan di CPU sampai PyTorch CUDA dipasang (unduhan besar, sekali saja).", 11, Theme.Dim, wrap: true).Pad(0, 0, 0, 6),
         Ui.Button("Upgrade Video ke Akselerasi CUDA", () => { _m.UpgradeVideoToCuda(); }, enabled: !_m.SetupRunning));
 
@@ -408,12 +421,14 @@ sealed class PopoverView : Border
         _ => _m.Hardware.Vendor == "nvidia" ? 7_000_000_000 : 3_430_000_000,
     };
 
-    static UIElement Card(string title, UIElement content) => Ui.Card(Ui.Stack(Ui.Text(title, 11.5, Theme.Dim, FontWeights.SemiBold).Pad(0, 0, 0, 6), content));
+    internal static UIElement Card(string title, UIElement content) => Ui.Card(Ui.Stack(Ui.Text(title, 11.5, Theme.Dim, FontWeights.SemiBold).Pad(0, 0, 0, 6), content));
 }
 
 static class UiExt
 {
     public static T Pad<T>(this T e, double l, double t, double r, double b) where T : FrameworkElement { e.Margin = new Thickness(l, t, r, b); return e; }
     public static T Dock<T>(this T e, System.Windows.Controls.Dock d) where T : UIElement { DockPanel.SetDock(e, d); return e; }
+    public static T Width<T>(this T e, double w) where T : FrameworkElement { e.Width = w; return e; }
+    public static T Align<T>(this T e, HorizontalAlignment a) where T : FrameworkElement { e.HorizontalAlignment = a; return e; }
     public static Button Stretch(this Button b) { b.HorizontalAlignment = HorizontalAlignment.Stretch; b.Margin = new Thickness(0); return b; }
 }

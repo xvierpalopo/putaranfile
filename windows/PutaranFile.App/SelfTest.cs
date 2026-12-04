@@ -68,6 +68,15 @@ static class SelfTest
                     var shotName = $"donut_{mode}_{name}{(flip ? "_B" : "_A")}.png";
                     Render(Path.Combine(dir, shotName), Backdrop(light, v), 600, 440);
                 }
+            // "Seimbang": the higher-contrast glass, on the same backdrop (the Donut's Light-mode legibility is judged from these pictures in CI)
+            var firm = new AppSettings { GlassClarity = GlassClarity.Seimbang };
+            foreach (var (name, files) in new[] { ("photo", new[] { "x.jpg" }), ("video", new[] { "x.mp4" }) })
+                foreach (var flip in new[] { false, true })
+                {
+                    var v = new DonutView(); v.Load(files, firm);
+                    if (flip) v.ShowSide(Side.B);
+                    Render(Path.Combine(dir, $"donut_{mode}_{name}_firm{(flip ? "_B" : "_A")}.png"), Backdrop(light, v), 600, 440);
+                }
             PopoverView pop = null!;
             foreach (var (name, setup) in new (string, Action)[]
                 {
@@ -82,7 +91,31 @@ static class SelfTest
                 Render(Path.Combine(dir, $"popover_{name}_{mode}.png"), new Border { Child = pop, Padding = new Thickness(14), Background = Brushes.Transparent }, 392, 0);
             }
         }
-        Theme.Light = true;
+        // the Control Center: every page, light and dark (settings are only read here; nothing is saved)
+        foreach (var light in new[] { true, false })
+        {
+            Theme.Light = light; var mode = light ? "light" : "dark";
+            foreach (var page in Enum.GetValues<CcPage>())
+            {
+                model.ShowQuickSetup = false; model.ClearPending();
+                var cc = new ControlCenterView(model) { Current = page, Live = true }; cc.Rebuild();
+                Render(Path.Combine(dir, $"control_{page.ToString().ToLowerInvariant()}_{mode}.png"), cc, 1040, 700);
+            }
+            // a customised layout and the larger / firmer settings, as the editor and the preview show them
+            var custom = new AppSettings { GlassClarity = GlassClarity.Seimbang, DonutSize = DonutSize.Besar, Accent = AccentChoice.Ungu };
+            custom.Layout.SetHidden("convert-pdf", true, DonutCategory.Foto); custom.Layout.SetOrder(new[] { "convert-webp", "compress" }, DonutCategory.Foto);
+            var cm = new AppModel(custom, jobs, new SetupRunner(Env.Real.With("PUTARANFILE_HOME", Path.Combine(dir, "home"))), a => a());
+            cm.ShowQuickSetup = false; Theme.Light = light; Theme.Apply(custom); Theme.Light = light;
+            var cc2 = new ControlCenterView(cm) { Current = CcPage.Donut, Live = true }; cc2.Rebuild();
+            Render(Path.Combine(dir, $"control_donut_custom_{mode}.png"), cc2, 1040, 700);
+            var cc3 = new ControlCenterView(cm) { Current = CcPage.Theme, Live = true }; cc3.Rebuild();
+            Render(Path.Combine(dir, $"control_theme_custom_{mode}.png"), cc3, 1040, 700);
+        }
+        Theme.Apply(new AppSettings()); Theme.Light = true;
+        var plain = new AppSettings(); var hid = new AppSettings(); hid.Layout.SetHidden("compress", true, DonutCategory.Foto);
+        var dv = new DonutView(); dv.Load(new[] { "x.jpg" }, hid);
+        Check(dv.SliceCount == SlicePlanner.Slices(Side.A, new[] { "x.jpg" }, plain).Count - 1, "a hidden Slice is gone from the Donut view");
+        Check(new AppSettings { DonutSize = DonutSize.Besar }.DonutSize.Scale() > 1, "the Besar size scales the Donut up");
 
         // the Quick Setup of a package that carries its runtime: every row "Siap Pakai (Bundled)" and one "Mulai Pakai" (stand-in files, temp folder)
         var fake = MakeFakeBundle(Path.Combine(Path.GetTempPath(), "pf-selftest-" + Guid.NewGuid().ToString("N")[..8]));

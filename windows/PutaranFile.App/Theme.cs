@@ -1,3 +1,4 @@
+using PutaranFile.Core;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -9,6 +10,14 @@ namespace PutaranFile.App;
 static class Theme
 {
     public static bool Light = DetectLight();
+    static AccentChoice _accent = AccentChoice.Navy;
+
+    /// <summary>Applies Tampilan: light/dark (Sistem follows Windows) and the accent. Brushes are built on access, so every screen picks it up when it is rebuilt.</summary>
+    public static void Apply(AppSettings s)
+    {
+        Light = s.Appearance switch { AppearanceMode.Terang => true, AppearanceMode.Gelap => false, _ => DetectLight() };
+        _accent = s.Accent;
+    }
 
     static bool DetectLight()
     {
@@ -23,7 +32,9 @@ static class Theme
     public static Brush Text => B(Light ? "#1B1B1D" : "#F2F2F4");
     public static Brush Dim => B(Light ? "#6B6B70" : "#A0A0A8");
     public static Brush Faint => B(Light ? "#9A9AA0" : "#6E6E76");
-    public static Brush Accent => B("#0A84FF");
+    public static Brush Accent => B($"#{_accent.Rgb(!Light):X6}");
+    /// <summary>Text on a filled accent: the accents are light tints on a dark window, so the label turns dark there.</summary>
+    public static Brush OnAccent => B(Light ? "#FFFFFF" : "#0B0F1A");
     public static Brush Ok => B("#30B04F");
     public static Brush Warn => B("#E8890C");
     public static Brush Bad => B("#E5484D");
@@ -51,6 +62,13 @@ static class Icons
         ["check"] = "M5,12.5 L10,17.5 L19,7.5",
         ["warn"] = "M12,4 L21,19 H3 Z M12,10 V14 M12,16.5 V17",
         ["close"] = "M6,6 L18,18 M18,6 L6,18",
+        ["home"] = "M4,11 L12,4 L20,11 M6,10 V20 H18 V10 M10,20 V14 H14 V20",
+        ["gear"] = "M9,12 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 M12,3 V6 M12,18 V21 M3,12 H6 M18,12 H21 M5.6,5.6 L7.8,7.8 M16.2,16.2 L18.4,18.4 M18.4,5.6 L16.2,7.8 M7.8,16.2 L5.6,18.4",
+        ["keyboard"] = "M3,7 H21 V17 H3 Z M6,10 H6.5 M9,10 H9.5 M12,10 H12.5 M15,10 H15.5 M18,10 H18.5 M7,14 H17",
+        ["donut"] = "M3,12 a9,9 0 1,0 18,0 a9,9 0 1,0 -18,0 M9,12 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0",
+        ["palette"] = "M12,3 C7,3 3,7 3,12 C3,17 7,21 12,21 C13.5,21 14,20 14,19 C14,17.5 15,17 16.5,17 H18 C19.7,17 21,15.7 21,14 C21,8 17,3 12,3 Z M8,11 H8.5 M12,8 H12.5 M16,11 H16.5",
+        ["up"] = "M6,15 L12,9 L18,15",
+        ["down"] = "M6,9 L12,15 L18,9",
         ["search"] = "M5,11 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0 M16,16 L21,21",
         ["drop"] = "M12,4 V15 M7,10 L12,15 L17,10 M5,19 H19",
     };
@@ -82,7 +100,7 @@ static class Ui
     {
         var b = new Button
         {
-            Content = Text(label, 12.5, primary ? Brushes.White : Theme.Text, primary ? FontWeights.SemiBold : null), Padding = new Thickness(12, 6, 12, 6), MinWidth = minWidth,
+            Content = Text(label, 12.5, primary ? Theme.OnAccent : Theme.Text, primary ? FontWeights.SemiBold : null), Padding = new Thickness(12, 6, 12, 6), MinWidth = minWidth,
             Background = primary ? Theme.Accent : Theme.Card, BorderThickness = new Thickness(0), Cursor = System.Windows.Input.Cursors.Hand, IsEnabled = enabled, Margin = new Thickness(0, 0, 6, 0),
             Template = RoundedButton(),
         };
@@ -133,12 +151,43 @@ static class Ui
         foreach (var (label, value) in options)
         {
             var on = EqualityComparer<T>.Default.Equals(value, current);
-            var b = new Button { Content = Text(label, 12, on ? Brushes.White : Theme.Text, on ? FontWeights.SemiBold : null), Background = on ? Theme.Accent : Theme.Card, Padding = new Thickness(6, 5, 6, 5), Margin = new Thickness(0, 0, 3, 0),
+            var b = new Button { Content = Text(label, 12, on ? Theme.OnAccent : Theme.Text, on ? FontWeights.SemiBold : null), Background = on ? Theme.Accent : Theme.Card, Padding = new Thickness(6, 5, 6, 5), Margin = new Thickness(0, 0, 3, 0),
                 BorderThickness = new Thickness(0), Cursor = System.Windows.Input.Cursors.Hand, Template = RoundedButton() };
             var v = value; b.Click += (_, _) => pick(v);
             grid.Children.Add(b);
         }
         return grid;
+    }
+
+    /// <summary>Mutually exclusive choices that wrap onto several lines when they must (the macOS Control Center's chips).</summary>
+    public static FrameworkElement Chips<T>(IEnumerable<(string Label, T Value)> options, T current, Action<T> pick, double minWidth = 96) where T : notnull
+    {
+        var wrap = new WrapPanel();
+        foreach (var (label, value) in options)
+        {
+            var on = EqualityComparer<T>.Default.Equals(value, current);
+            var b = new Button { Content = Text(label, 12, on ? Theme.OnAccent : Theme.Text, on ? FontWeights.SemiBold : null), Background = on ? Theme.Accent : Theme.Card, Padding = new Thickness(12, 6, 12, 6), MinWidth = minWidth,
+                Margin = new Thickness(0, 0, 6, 6), BorderThickness = new Thickness(0), Cursor = System.Windows.Input.Cursors.Hand, Template = RoundedButton() };
+            var v = value; b.Click += (_, _) => pick(v);
+            System.Windows.Automation.AutomationProperties.SetName(b, label);
+            wrap.Children.Add(b);
+        }
+        return wrap;
+    }
+
+    /// <summary>A pill switch with a title and a one-line explanation; the whole row is the click target.</summary>
+    public static FrameworkElement Switch(string title, string? hint, bool on, Action<bool> set, bool enabled = true)
+    {
+        var track = new Border { Width = 38, Height = 22, CornerRadius = new CornerRadius(11), Background = on ? Theme.Accent : Theme.Faint, VerticalAlignment = VerticalAlignment.Top };
+        track.Child = new System.Windows.Shapes.Ellipse { Width = 16, Height = 16, Fill = on ? Theme.OnAccent : Brushes.White, HorizontalAlignment = on ? HorizontalAlignment.Right : HorizontalAlignment.Left, Margin = new Thickness(3, 0, 3, 0) };
+        var text = Stack(Text(title, 12.5, wrap: true));
+        if (hint is not null) text.Children.Add(Text(hint, 11, Theme.Dim, wrap: true));
+        var row = new DockPanel { Margin = new Thickness(0, 4, 0, 4), Opacity = enabled ? 1 : 0.5, Cursor = enabled ? System.Windows.Input.Cursors.Hand : System.Windows.Input.Cursors.Arrow, Background = Brushes.Transparent };
+        DockPanel.SetDock(track, Dock.Right); track.Margin = new Thickness(12, 0, 0, 0);
+        row.Children.Add(track); row.Children.Add(text);
+        System.Windows.Automation.AutomationProperties.SetName(row, title);
+        if (enabled) row.MouseLeftButtonUp += (_, _) => set(!on);
+        return row;
     }
 
     public static ProgressBar Bar(double value) => new() { Minimum = 0, Maximum = 1, Value = value, Height = 6, Foreground = Theme.Accent, Background = Theme.Card, BorderThickness = new Thickness(0) };

@@ -1,10 +1,11 @@
 using System.Runtime.InteropServices;
 using System.Windows.Threading;
+using PutaranFile.Core;
 
 namespace PutaranFile.App;
 
-/// <summary>Ctrl + drag a file out of Explorer (or the desktop): the Donut appears at the cursor. A low-level mouse hook watches the button; the key hook only exists while the Donut is up
-/// (Tab flips, Esc cancels). The hook procedures do nothing but note state and queue work: the slow part (asking Explorer for the selection) runs on the UI thread, never inside the hook.</summary>
+/// <summary>Modifier + drag a file out of Explorer (or the desktop; Ctrl unless the user chose another in Pintasan & Gestur): the Donut appears at the cursor. A low-level mouse hook watches the button; the key hook only exists while the Donut is up
+/// (the flip key turns it, Esc cancels). The hook procedures do nothing but note state and queue work: the slow part (asking Explorer for the selection) runs on the UI thread, never inside the hook.</summary>
 sealed class DragHook : IDisposable
 {
     readonly Dispatcher _ui;
@@ -14,8 +15,9 @@ sealed class DragHook : IDisposable
     Win32.POINT _downPt;
 
     public Func<bool> DonutVisible = () => false;
+    public Func<AppSettings> Settings = () => new AppSettings();  // read at every event: a change in the Control Center applies to the next drag
     public Action<int, int, IntPtr>? Begin;   // screen pixel x, y and the Explorer window the drag started in
-    public Action? End, Escape, Tab;
+    public Action? End, Escape, Flip;
     public Action<int>? Wheel;
 
     public DragHook(Dispatcher ui) { _ui = ui; _mouseProc = MouseProc; _keyProc = KeyProc; }
@@ -39,12 +41,12 @@ sealed class DragHook : IDisposable
             switch (msg)
             {
                 case Win32.WM_LBUTTONDOWN: _down = true; _begun = false; _downPt = info.Pt; _fromExplorer = IsExplorerSurface(RootAt(info.Pt)); break;
-                case Win32.WM_MOUSEMOVE when _down && !_begun && _fromExplorer && Win32.CtrlDown && Math.Abs(info.Pt.X - _downPt.X) + Math.Abs(info.Pt.Y - _downPt.Y) > 10:
+                case Win32.WM_MOUSEMOVE when _down && !_begun && _fromExplorer && Settings().Triggers(Win32.Held) && Math.Abs(info.Pt.X - _downPt.X) + Math.Abs(info.Pt.Y - _downPt.Y) > 10:
                     _begun = true; var p = info.Pt; var root = RootAt(_downPt);
                     _ui.BeginInvoke(() => Begin?.Invoke(p.X, p.Y, root));
                     break;
                 case Win32.WM_LBUTTONUP: { var was = _begun; _down = false; _begun = false; if (was) _ui.BeginInvoke(() => End?.Invoke()); break; }
-                case Win32.WM_MOUSEWHEEL when DonutVisible(): var delta = (short)((info.MouseData >> 16) & 0xFFFF); _ui.BeginInvoke(() => Wheel?.Invoke(delta)); break;
+                case Win32.WM_MOUSEWHEEL when DonutVisible() && Settings().WheelFlips(): var delta = (short)((info.MouseData >> 16) & 0xFFFF); _ui.BeginInvoke(() => Wheel?.Invoke(delta)); break;
             }
         }
         return Win32.CallNextHookEx(_mouse, code, w, l);
@@ -55,8 +57,12 @@ sealed class DragHook : IDisposable
         if (code >= 0 && ((int)w == Win32.WM_KEYDOWN || (int)w == Win32.WM_SYSKEYDOWN))
         {
             var vk = Marshal.PtrToStructure<Win32.KBDLLHOOKSTRUCT>(l).VkCode;
-            if (vk == Win32.VK_TAB) { _ui.BeginInvoke(() => Tab?.Invoke()); return (IntPtr)1; }  // swallowed: Explorer must not move its focus mid-drag
-            if (vk == Win32.VK_ESCAPE) { _ui.BeginInvoke(() => Escape?.Invoke()); }  // not swallowed: it also cancels the drag itself
+            switch (Settings().KeyAction(vk))
+            {
+                case GestureKey.Flip: _ui.BeginInvoke(() => Flip?.Invoke()); return (IntPtr)1;  // swallowed: Explorer must not move its focus mid-drag
+                case GestureKey.Cancel: _ui.BeginInvoke(() => Escape?.Invoke()); break;  // not swallowed: it also cancels the drag itself
+                // anything else, Tab included when it is not the flip key, passes through: Alt+Tab keeps switching windows
+            }
         }
         return Win32.CallNextHookEx(_keys, code, w, l);
     }

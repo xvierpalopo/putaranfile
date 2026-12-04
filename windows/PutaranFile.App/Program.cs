@@ -18,10 +18,14 @@ static class Program
         if (args.Length >= 2 && args[0] == "--selftest") return SelfTest.Run(args[1]);
 
         var files = ExplorerMenu.FilesFromArgs(args);
+        var background = LaunchMode.IsBackground(args);  // what Launch at Login passes: the tray icon and nothing else
         var mutex = SingleInstance.TryOwn();
         if (mutex is null)  // already running: hand the files over (or just ask it to show itself) and leave
+        {
+            if (background && files.Count == 0) return 0;  // a login-time start of a copy that is already up has nothing to say
             return SingleInstance.Forward(files.Count > 0 ? files : new List<string> { SingleInstance.ShowToken }) ? 0 : 1;
-        new PutaranApp(files, mutex).Run();
+        }
+        new PutaranApp(files, mutex, background).Run();
         return 0;
     }
 }

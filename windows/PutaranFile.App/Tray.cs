@@ -13,12 +13,13 @@ sealed class Tray : IDisposable
 
     readonly Forms.NotifyIcon _icon;
     int _lastKey = -2;
-    public event Action? Clicked;
+    public event Action? Clicked, OpenSettings;
 
     public Tray(Action quit)
     {
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Buka PutaranFile", null, (_, _) => Clicked?.Invoke());
+        menu.Items.Add("Buka Pengaturan Lengkap…", null, (_, _) => OpenSettings?.Invoke());
         menu.Items.Add("Keluar", null, (_, _) => quit());
         _icon = new Forms.NotifyIcon { Text = "PutaranFile", Visible = true, ContextMenuStrip = menu };
         _icon.MouseUp += (_, e) => { if (e.Button == Forms.MouseButtons.Left) Clicked?.Invoke(); };

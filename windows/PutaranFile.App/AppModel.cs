@@ -24,6 +24,8 @@ sealed class AppModel
     public List<Duplicate> Duplicates { get; private set; } = new();
     public List<string> Pending { get; private set; } = new();
     public bool MenuInstalled { get; private set; }
+    public string? LoginNote { get; private set; }
+    public Action OpenControlCenter { get; set; } = () => { };  // wired by the app: the tray menu, the popover and a second launch open the same window
     public event Action? Changed;
 
     readonly Env _env = Env.Real;
@@ -40,6 +42,8 @@ sealed class AppModel
         ShowQuickSetup = !settings.HasCompletedOnboarding;
         jobs.Changed += () => _ui(() => Changed?.Invoke());
         MenuInstalled = OperatingSystem.IsWindows() && ExplorerMenu.IsInstalled(new HkcuRegistry());
+        if (OperatingSystem.IsWindows()) Settings.LaunchAtLogin = LoginItem.IsEnabled(new HkcuRegistry());  // the registry is the truth (Task Manager's Startup tab can switch it off too)
+        Theme.Apply(Settings);
         ScanDuplicates();  // once at startup; the hashes are cached, so a later launch costs nothing
     }
 
@@ -61,6 +65,7 @@ sealed class AppModel
     public void Edit(Action<AppSettings> change)
     {
         change(Settings); Save();
+        Theme.Apply(Settings);
         Hardware = Core.Hardware.Detect(Settings.Device);
         if (!SetupRunning) Status = Setup.Status(Settings.Profile, _env);
         Raise();
@@ -162,6 +167,22 @@ sealed class AppModel
 
     public void RemoveVideo() => Remove(() => Storage.RemoveVideo(_env), "Modul Video");
     public void RemoveAi() => Remove(() => Storage.RemoveAi(_env), "Semua mesin dan model AI");
+
+    // ---- Launch at Login
+
+    /// <summary>One value under HKCU\...\Run that starts the exe with <c>--background</c>: no admin rights, nothing machine-wide.</summary>
+    public void SetLaunchAtLogin(bool on)
+    {
+        LoginNote = null;
+        try
+        {
+            var reg = new HkcuRegistry();
+            if (on) LoginItem.Enable(reg, Environment.ProcessPath!); else LoginItem.Disable(reg);
+            Settings.LaunchAtLogin = LoginItem.IsEnabled(reg); Save();
+        }
+        catch (Exception e) when (e is ArgumentException or UnauthorizedAccessException or System.Security.SecurityException or IOException) { LoginNote = "Gagal mengubah mulai-saat-login: " + e.Message; }
+        Raise();
+    }
 
     // ---- Explorer menu
 
