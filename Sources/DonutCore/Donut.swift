@@ -142,6 +142,15 @@ public enum SlicePlanner {
     /// Side B: the other formats. Several kinds of file, or a folder, get what applies to all of them: Remove BG for the
     /// photos and videos in it, and one ZIP. Both empty = nothing this app can do with these files, so no Donut.
     public static func slices(side: Side, files: [URL], settings: AppSettings) -> [Slice] {
+        let raw = rawSlices(side: side, files: files, settings: settings)
+        // the user's order and switches only apply to a plain drag of one kind of file (a mixed pick offers what applies to all of it)
+        let classes = Set(files.compactMap(FileClass.of))
+        guard classes.count == 1, files.allSatisfy({ FileClass.of($0) != nil }), let cls = classes.first, !settings.layout.isDefault else { return raw }
+        return settings.layout.apply(raw, in: DonutCategory.of(cls))
+    }
+
+    /// The default faces, before the user's `DonutLayout`. `allTargets`: the Donut editor lists every target, even the one the sample file already is.
+    public static func rawSlices(side: Side, files: [URL], settings: AppSettings, allTargets: Bool = false) -> [Slice] {
         let classes = Set(files.compactMap(FileClass.of)), kinds = Set(files.compactMap(MediaKind.of))
         let single = classes.count == 1 && files.allSatisfy { FileClass.of($0) != nil }
 
@@ -167,7 +176,7 @@ public enum SlicePlanner {
             if cls == .pdf && files.count > 1 { pins.append(pinned("merge", "Merge", "rectangle.stack", .merge, "Gabung \(files.count) PDF jadi satu")) }
         }
         let first = files.first { FileClass.of($0) == cls }!
-        let t = FormatCatalog.targets(for: cls, ext: FileClass.format(of: first), usage: settings.usage)
+        let t = FormatCatalog.targets(for: cls, ext: allTargets ? "" : FileClass.format(of: first), usage: settings.usage)
         func conv(_ f: String) -> Slice {
             Slice(id: "convert-\(f)", title: FormatCatalog.title(f), symbol: symbol(for: f, in: cls), action: .convert(f), preset: settings.video, enabled: true)
         }
