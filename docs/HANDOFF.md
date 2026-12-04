@@ -6,14 +6,14 @@ Baca juga `docs/PLAN.md` (§11 kontrak M7) dan `docs/GLOSSARY.md`. Riwayat M1–
 ## 1. Ringkasan rilis
 Python 3.12, ffmpeg, `filee`, dan model foto sekarang ikut di dalam paket (dicek SHA256 waktu dirakit): tidak ada lagi Homebrew, winget, atau Python yang harus dipasang. Dua varian per OS: **Standard** (konversi, kompres, Remove BG foto; modul Video 1 klik di dalam app) dan **Full** (PyTorch + MatAnyone ikut, video langsung jalan). Semua berkas di bawah batas 2 GiB per file GitHub Releases, jadi tidak ada yang dilewati atau dipecah.
 
-## 2. Ukuran (dari run CI bersih 47221276293, commit `ec9aab6`; byte persis dari `note.txt`)
+## 2. Ukuran (aset rilis v0.3.0, run tag 47225451972, commit `a7c9606`; byte persis dari halaman rilis)
 | Berkas | Byte | GiB |
 |---|---|---|
-| `PutaranFile-macOS-arm64.dmg` | 1.180.278.166 | 1,10 |
-| `PutaranFile-macOS-arm64-Full.dmg` | 1.385.273.387 | 1,29 |
-| `PutaranFile-Windows-x64.zip` | 1.292.970.924 | 1,20 |
-| `PutaranFile-Windows-x64-Full.zip` | 1.522.939.896 | 1,42 |
-Batas: 2.147.483.647 B. Terbesar (Windows Full) = 71% dari batas. `SHA256SUMS.txt` dibuat oleh job `release` (lihat §5 untuk verifikasi tag).
+| `PutaranFile-macOS-arm64.dmg` | 1.180.184.109 | 1,10 |
+| `PutaranFile-macOS-arm64-Full.dmg` | 1.385.265.300 | 1,29 |
+| `PutaranFile-Windows-x64.zip` | 1.292.971.020 | 1,20 |
+| `PutaranFile-Windows-x64-Full.zip` | 1.522.940.017 | 1,42 |
+Batas: 2.147.483.647 B. Terbesar (Windows Full) = 71% dari batas. `SHA256SUMS.txt` dibuat oleh job `release`. Diverifikasi pada unduhan ulang dari halaman rilis: `shasum -a 256 -c` OK untuk keempat berkas, `hdiutil verify` VALID untuk kedua `.dmg`. Rilis: https://github.com/xvierpalopo/putaranfile/releases/tag/v0.3.0
 
 ## 3. Perbaikan terakhir sebelum tag
 `package-windows` (run 47215725970) merah di kedua varian: assert "tidak ada `__pycache__` di dalam paket" (`BundledE2E.cs`) menemukan 5 folder. Penyebab: `doctor` di tes mengimpor `pymatting`, dan numba menulis cache JIT di sebelah sumbernya; `NUMBA_CACHE_DIR` hanya diatur di `Sidecar.Runner` dan `Setup`, tidak di `Runtime.Environment_`. Perbaikan (commit `ec9aab6`): `NUMBA_CACHE_DIR` pindah ke `Runtime.Environment_` (dua duplikat dihapus), pesan assert menyebut folder yang melanggar. Run berikutnya: `package untouched: no __pycache__ inside bundled` lolos di Standard dan Full. macOS tidak disentuh.
@@ -26,7 +26,7 @@ Batas: 2.147.483.647 B. Terbesar (Windows Full) = 71% dari batas. `SHA256SUMS.tx
 | `windows-e2e` (installer gaya v0.2.0, jaringan) | hijau |
 | `package-macos` standard / full | hijau |
 | `package-windows` standard / full | hijau: smoke exe terpublikasi, E2E nol-prasyarat pada zip terurai (PATH = System32 saja): foto nyata, konversi filee, kompres ffmpeg; Full juga video nyata (WebM vp9, `alpha_mode=1`) dan cancel (0 proses python/ffmpeg, 0 file parsial) |
-| `release` | hijau (pada dispatch tidak menerbitkan rilis; hanya mengunggah `release-files`) |
+| `release` | hijau (pada dispatch tidak menerbitkan rilis; hanya mengunggah `release-files`). Run tag 47225451972: semua hijau; `build-macos` sempat dibatalkan GitHub karena tidak dapat runner `macos-15` (antre 15 menit, tanpa langkah), lalu hijau pada `gh run rerun --failed` |
 
 Artefak `windows-selftest-screens` (dilihat langsung, 24 PNG): Popover rapi dan terbaca. Donut gelap: irisan, ikon, label jelas. **Donut terang: berbadan abu-abu semi-transparan, label terbaca, tetapi teks latar tembus dan memotong label (Remove BG, Kompres, WEBP, PNG), jadi belum "tajam".** Latar selftest berupa teks padat (kasus terburuk) dan render offscreen tidak punya blur backdrop, jadi di desktop nyata bisa lebih baik; belum dibuktikan.
 
