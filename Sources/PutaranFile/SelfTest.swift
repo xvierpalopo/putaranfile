@@ -99,6 +99,25 @@ enum SelfTest {
             }
             w.orderOut(nil)
         }
+        // size and clarity on the real panel: its frame follows the size setting, and the pointer maps back into the 320-point ring space
+        var firm = AppSettings(); firm.glassClarity = .seimbang
+        var big = AppSettings(); big.donutSize = .besar
+        var small = AppSettings(); small.donutSize = .kecil
+        NSApp.appearance = NSAppearance(named: .aqua)
+        let lightWin = NSWindow(contentRect: NSRect(x: screen.midX - 300, y: screen.midY - 220, width: 600, height: 440), styleMask: .borderless, backing: .buffered, defer: false)
+        lightWin.level = .floating; lightWin.isReleasedWhenClosed = false; lightWin.contentView = NSHostingView(rootView: Backdrop(dark: false)); lightWin.orderFrontRegardless()
+        await wait(0.3)
+        for (tag, st, side) in [("besar", big, 320.0 * 1.25), ("kecil", small, 320.0 * 0.85), ("seimbang", firm, 320.0)] {
+            d.settings = st
+            guard d.show(at: centre, urls: [URL(fileURLWithPath: "/tmp/a.jpg")]) else { check(false, "Donut for \(tag)"); continue }
+            await wait(1.2)
+            check(abs(d.panelFrame.width - side) < 0.5 && abs(d.panelFrame.height - side) < 0.5, "\(tag): the panel is \(Int(side)) pt wide (\(Int(d.panelFrame.width)))")
+            snap(d, to: out.appendingPathComponent("donut_light_photo_\(tag).png"))
+            d.hide(); await wait(0.8)
+        }
+        lightWin.orderOut(nil)
+        let mid = DonutRootView.unscale(NSPoint(x: 160 + 130, y: 160), centre: 160, by: 1.25)
+        check(abs(mid.x - (160 + 104)) < 0.001 && abs(mid.y - 160) < 0.001, "pointer 130 pt from the centre on a 1.25 Donut is 104 pt in ring space (inside the 112 outer radius)")
         await popoverShots(out)
         print(failures == 0 ? "SELFTEST OK" : "SELFTEST FAILED (\(failures))")
         exit(failures == 0 ? 0 : 1)

@@ -143,7 +143,6 @@ final class DonutRootView: NSView {
         let s = DonutGeometry.size
         super.init(frame: NSRect(x: 0, y: 0, width: s, height: s))
         wantsLayer = true
-        layer?.anchorPoint = CGPoint(x: 0.5, y: 0.5); layer?.position = CGPoint(x: s / 2, y: s / 2)
         // one frost layer, as clear as AppKit allows: backdrop shows through, lines and text behind stay readable
         blur.material = .underWindowBackground; blur.blendingMode = .behindWindow; blur.state = .active
         blur.alphaValue = frost  // appearance follows the system (or the Tampilan setting): a light frost in light mode, a dark one in dark mode
@@ -158,10 +157,9 @@ final class DonutRootView: NSView {
     }
 
     /// Pointer in the 320-point space the slices are laid out in: undo the size scale around the centre.
-    private func local(_ d: NSDraggingInfo) -> NSPoint {
-        let p = convert(d.draggingLocation, from: nil), c = bounds.midX
-        return NSPoint(x: c + (p.x - c) / scale, y: c + (p.y - c) / scale)
-    }
+    private func local(_ d: NSDraggingInfo) -> NSPoint { Self.unscale(convert(d.draggingLocation, from: nil), centre: bounds.midX, by: scale) }
+
+    static func unscale(_ p: NSPoint, centre c: Double, by k: Double) -> NSPoint { NSPoint(x: c + (p.x - c) / k, y: c + (p.y - c) / k) }
     override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { onMove(local(s)) ? .copy : [] }
     override func draggingUpdated(_ s: NSDraggingInfo) -> NSDragOperation { onMove(local(s)) ? .copy : [] }
     override func draggingExited(_ s: NSDraggingInfo?) { _ = onMove(nil) }
@@ -251,7 +249,6 @@ final class DonutController: NSObject {
         panel.setContentSize(NSSize(width: s, height: s))
         container.frame = NSRect(x: 0, y: 0, width: s, height: s)
         root.frame = NSRect(x: (s - DonutGeometry.size) / 2, y: (s - DonutGeometry.size) / 2, width: DonutGeometry.size, height: DonutGeometry.size)
-        root.layer?.position = CGPoint(x: root.frame.midX, y: root.frame.midY)  // the layer scales around its centre
         return s
     }
 
@@ -326,7 +323,9 @@ final class DonutController: NSObject {
         }
         root.blur.alphaValue = root.frost * (0.25 + 0.75 * abs(cos(Double.pi * state.flipValue)))
         let sc = (0.84 + 0.16 * state.appearValue) * root.scale  // springs a little past 1, then settles
-        root.layer?.transform = CATransform3DMakeScale(sc, sc, 1)
+        // scale around the ring's centre without touching the layer's anchor point: AppKit owns the layer's position and rewrites it on every frame change
+        let c = DonutGeometry.size / 2
+        root.layer?.transform = CATransform3DTranslate(CATransform3DScale(CATransform3DMakeTranslation(c, c, 0), sc, sc, 1), -c, -c, 0)
         guard let r = renderer else { return }
         let list = state.flipValue < 0.5 ? model.slicesA : model.slicesB
         r.uniforms.appear = Float(state.appearValue); r.uniforms.flip = Float(state.flipValue)
