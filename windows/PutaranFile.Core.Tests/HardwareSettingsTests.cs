@@ -124,6 +124,7 @@ public class ExplorerMenuTests
         public void SetValue(string keyPath, string? name, string value) => Values[keyPath + "|" + name] = value;
         public string? GetValue(string keyPath, string? name) => Values.GetValueOrDefault(keyPath + "|" + name);
         public void DeleteTree(string keyPath) { foreach (var k in Values.Keys.Where(k => k.StartsWith(keyPath)).ToList()) Values.Remove(k); }
+        public void DeleteValue(string keyPath, string name) => Values.Remove(keyPath + "|" + name);
     }
 
     static readonly string Exe = Path.Combine(Path.GetTempPath(), "Program Files (x86)", "Put & Co", "PutaranFile.exe");  // spaces, & and parentheses on purpose

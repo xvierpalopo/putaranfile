@@ -8,6 +8,7 @@ public interface IRegistry
     void SetValue(string keyPath, string? name, string value);
     string? GetValue(string keyPath, string? name);
     void DeleteTree(string keyPath);
+    void DeleteValue(string keyPath, string name);
 }
 
 [SupportedOSPlatform("windows")]
@@ -16,6 +17,7 @@ public sealed class HkcuRegistry : IRegistry
     public void SetValue(string keyPath, string? name, string value) { using var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(keyPath); k.SetValue(name ?? "", value); }
     public string? GetValue(string keyPath, string? name) { using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(keyPath); return k?.GetValue(name ?? "") as string; }
     public void DeleteTree(string keyPath) => Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(keyPath, throwOnMissingSubKey: false);
+    public void DeleteValue(string keyPath, string name) { using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(keyPath, writable: true); k?.DeleteValue(name, throwOnMissingValue: false); }
 }
 
 /// <summary>The "Remove BG Pro (PutaranFile)" item of the Explorer right-click menu, for images and videos. Classic verbs under
@@ -32,7 +34,7 @@ public static class ExplorerMenu
     /// arguments straight from the process command line (never through cmd.exe).</summary>
     public static string CommandLine(string exe) => $"\"{exe}\" --removebg \"%1\"";
 
-    static void CheckExe(string exe)
+    internal static void CheckExe(string exe)
     {
         if (!Path.IsPathRooted(exe) || exe.Contains('"') || exe.Contains('%') || exe.IndexOfAny(new[] { '\r', '\n', '\0' }) >= 0)
             throw new ArgumentException($"Jalur aplikasi tidak aman untuk menu klik kanan: {exe}");

@@ -16,10 +16,31 @@ public sealed class AppSettings
     public StorageProfile Profile { get; set; } = StorageProfile.Photo;
     public DeviceMode Device { get; set; } = DeviceMode.Auto;
 
+    // v0.4.0 startup and window. Every key added after v0.3.0 has the old behaviour as its default, so an upgraded settings.json keeps its values.
+    public bool LaunchAtLogin { get; set; }
+    /// <summary>A background launch never opens the Control Center, whatever this says.</summary>
+    public bool OpenWindowOnManualLaunch { get; set; } = true;
+    /// <summary>Closing the window keeps the tray app (and drag-to-Donut) running.</summary>
+    public bool CloseWindowToTray { get; set; } = true;
+
+    // gestures
+    public bool DragTriggerEnabled { get; set; } = true;
+    public DragModifier DragModifier { get; set; } = DragModifier.Ctrl;
+    public FlipKey FlipKey { get; set; } = FlipKey.Tab;
+    public bool ScrollToFlipEnabled { get; set; } = true;
+
+    // look
+    public DonutSize DonutSize { get; set; } = DonutSize.Normal;
+    public GlassClarity GlassClarity { get; set; } = GlassClarity.Bening;
+    public AccentChoice Accent { get; set; } = AccentChoice.Navy;
+    public AppearanceMode Appearance { get; set; } = AppearanceMode.Sistem;
+    /// <summary>Per-category order and switches of the Donut's Slices.</summary>
+    public DonutLayout Layout { get; set; } = new();
+
     static readonly JsonSerializerOptions Opts = new()
     {
         WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
+        Converters = { new LenientEnums(), new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
     };
 
     /// <summary>A missing or unreadable file gives the defaults (never an exception: a broken settings file must not stop the app).
@@ -40,6 +61,9 @@ public sealed class AppSettings
             return new AppSettings { Profile = installed ?? StorageProfile.Photo };
         }
     }
+
+    /// <summary>A copy without the user's usage ranking and layout: the Donut editor lists the default faces.</summary>
+    public AppSettings CloneForPlanning() { var c = (AppSettings)MemberwiseClone(); c.Usage = new(); c.Layout = new(); return c; }
 
     public void Save(string path)
     {

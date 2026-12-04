@@ -123,6 +123,16 @@ public static class SlicePlanner
     /// Side B: the other formats. Several kinds of file, or a folder, get what applies to all of them. Both empty = nothing to do, so no Donut.</summary>
     public static List<Slice> Slices(Side side, IReadOnlyList<string> files, AppSettings s)
     {
+        var raw = RawSlices(side, files, s);
+        // the user's order and switches only apply to a plain drag of one kind of file (a mixed pick offers what applies to all of it)
+        var one = files.Select(FileClasses.Of).Distinct().ToList();
+        if (one.Count != 1 || one[0] is not { } cls || s.Layout.IsDefault()) return raw;
+        return s.Layout.Apply(raw, cls.CategoryOf());
+    }
+
+    /// <summary>The default faces, before the user's <see cref="DonutLayout"/>. <paramref name="allTargets"/>: the Donut editor lists every target, even the one the sample file already is.</summary>
+    public static List<Slice> RawSlices(Side side, IReadOnlyList<string> files, AppSettings s, bool allTargets = false)
+    {
         var classes = files.Select(FileClasses.Of).Where(c => c is not null).Select(c => c!.Value).ToHashSet();
         var kinds = files.Select(FileClasses.MediaOf).Where(m => m is not null).Select(m => m!.Value).ToHashSet();
         var single = classes.Count == 1 && files.All(f => FileClasses.Of(f) is not null);
@@ -147,7 +157,7 @@ public static class SlicePlanner
             if (cls == FileClass.Pdf && files.Count > 1) pins.Add(Pin("merge", "Merge", "merge", JobAction.Merge, $"Gabung {files.Count} PDF jadi satu"));
         }
         var first = files.First(f => FileClasses.Of(f) == cls);
-        var t = FormatCatalog.Targets(cls.Value, FileClasses.Format(first), s.Usage);
+        var t = FormatCatalog.Targets(cls.Value, allTargets ? "" : FileClasses.Format(first), s.Usage);
         Slice Conv(string f) => new($"convert-{f}", FormatCatalog.Title(f), SymbolFor(f, cls.Value), JobAction.Convert(f), s.Video);
         return side == Side.A ? pins.Concat(t.A.Select(Conv)).ToList() : t.B.Select(Conv).ToList();
     }
