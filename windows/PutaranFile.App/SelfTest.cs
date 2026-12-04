@@ -98,7 +98,7 @@ static class SelfTest
             foreach (var page in Enum.GetValues<CcPage>())
             {
                 model.ShowQuickSetup = false; model.ClearPending();
-                var cc = new ControlCenterView(model) { Current = page, Live = true }; cc.Rebuild();
+                var cc = new ControlCenterView(model) { Current = page, Live = true, Width = 1040, Height = 700 }; cc.Rebuild();
                 Render(Path.Combine(dir, $"control_{page.ToString().ToLowerInvariant()}_{mode}.png"), cc, 1040, 700);
             }
             // a customised layout and the larger / firmer settings, as the editor and the preview show them
@@ -106,9 +106,9 @@ static class SelfTest
             custom.Layout.SetHidden("convert-pdf", true, DonutCategory.Foto); custom.Layout.SetOrder(new[] { "convert-webp", "compress" }, DonutCategory.Foto);
             var cm = new AppModel(custom, jobs, new SetupRunner(Env.Real.With("PUTARANFILE_HOME", Path.Combine(dir, "home"))), a => a());
             cm.ShowQuickSetup = false; Theme.Light = light; Theme.Apply(custom); Theme.Light = light;
-            var cc2 = new ControlCenterView(cm) { Current = CcPage.Donut, Live = true }; cc2.Rebuild();
+            var cc2 = new ControlCenterView(cm) { Current = CcPage.Donut, Live = true, Width = 1040, Height = 700 }; cc2.Rebuild();
             Render(Path.Combine(dir, $"control_donut_custom_{mode}.png"), cc2, 1040, 700);
-            var cc3 = new ControlCenterView(cm) { Current = CcPage.Theme, Live = true }; cc3.Rebuild();
+            var cc3 = new ControlCenterView(cm) { Current = CcPage.Theme, Live = true, Width = 1040, Height = 700 }; cc3.Rebuild();
             Render(Path.Combine(dir, $"control_theme_custom_{mode}.png"), cc3, 1040, 700);
         }
         Theme.Apply(new AppSettings()); Theme.Light = true;

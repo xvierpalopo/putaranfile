@@ -1,6 +1,6 @@
 # PLAN — PutaranFile (macOS 14+, Apple Silicon)
 
-Status: **M1–M6 selesai; M7 (v0.3.0, rilis bundel tanpa prasyarat) lihat §11**; M6 (Windows + profil modular + Quick Setup) lihat §10 (M5: app portabel, First-Run Setup, `.dmg`, rilis GitHub; lihat §9 dan `docs/HANDOFF.md`). Sebelumnya: **M1, M2, M3, dan M4 selesai** (M4: Donut kontekstual, Kompres, Merge/ZIP/Extract, Quick Action diperkeras; lihat `docs/HANDOFF.md`) (bukti di `docs/HANDOFF.md`; Task 0 hotfix RGB/alpha video dan Tahap A/B/C juga selesai). Menunggu review akhir. Kontrak §3.1 kini terverifikasi terhadap `filee` 2.5.0 asli; §3.2 mencakup `--edge-mode` dan `mp4-greenscreen`.
+Status: **M1–M7 selesai; M8 (v0.4.0, Control Center, login senyap, pintasan bebas bentrok) lihat §12**; M7 (v0.3.0, rilis bundel tanpa prasyarat) lihat §11; M6 (Windows + profil modular + Quick Setup) lihat §10 (M5: app portabel, First-Run Setup, `.dmg`, rilis GitHub; lihat §9 dan `docs/HANDOFF.md`). Sebelumnya: **M1, M2, M3, dan M4 selesai** (M4: Donut kontekstual, Kompres, Merge/ZIP/Extract, Quick Action diperkeras; lihat `docs/HANDOFF.md`) (bukti di `docs/HANDOFF.md`; Task 0 hotfix RGB/alpha video dan Tahap A/B/C juga selesai). Menunggu review akhir. Kontrak §3.1 kini terverifikasi terhadap `filee` 2.5.0 asli; §3.2 mencakup `--edge-mode` dan `mp4-greenscreen`.
 
 ## 0. Hasil cek environment (2026-12-03, mesin ini)
 
@@ -180,3 +180,19 @@ Urutan pencarian (`Sidecar.locate`): `PUTARANFILE_TOOLS` → `Runtime.home` → 
 **Windows kontras terang:** `DonutView`: tinta gelap + halo putih, garis tepi gelap per irisan, rim gelap, badan sedikit lebih terisi (alpha ~0,12) tanpa membuat kaca buram.
 
 **Di luar scope M7:** algoritma `photo.py`/`video.py` (tidak disentuh), notarisasi/Authenticode, auto-update, split-archive, uji manusia di PC Windows.
+
+## 12. M8: Control Center, login senyap, pintasan bebas bentrok, kontras Windows terang, v0.4.0 (kontrak)
+
+**Tujuan:** jendela pengaturan desktop di kedua OS tanpa mengorbankan Popover/tray, mulai senyap saat login (0% CPU idle, tanpa jendela), tombol seret dan tombol flip yang bisa diganti (Option+Tab pengguna tidak boleh bentrok), dan Donut mode terang Windows yang tajam. Arsitektur tanpa prasyarat dan keempat unduhan `< 2 GiB` tidak berubah. `tools/smart-rembg/` tidak disentuh.
+
+**Model bersama (satu kontrak, dua bahasa):** `Sources/DonutCore/Preferences.swift` + `AppSettings.swift` (macOS) dan `windows/PutaranFile.Core/Preferences.cs` + `Settings.cs` (Windows) memuat: `launchAtLogin`, `openWindowOnManualLaunch` (bawaan true), `showInDock` (macOS), `closeWindowToTray` (true), `dragTriggerEnabled`, `dragModifier`, `flipKey`, `scrollToFlipEnabled`, `donutSize`, `glassClarity`, `accent`, `appearance`, dan `layout` (`DonutLayout`). Semua kunci baru berbawaan perilaku v0.3.0, jadi `UserDefaults`/`settings.json` lama terbaca utuh (tes migrasi memakai kunci persis v0.3.0). Windows: enum baru dibaca lewat `LenientEnums` (nilai tak dikenal = anggota pertama = bawaan, tetangganya tidak ikut ter-reset).
+
+**Gestur:** `settings.triggers(with:)` (menahan lebih dari yang diminta tetap sah), `keyAction(code/vk)` (Esc = batal; hanya tombol flip terpilih yang membalik; **selain itu tidak ditangkap**, jadi `flipKey = none` tidak pernah menyentuh Tab), `wheelFlips` (`none` memaksa roda menyala), `flipWays` (teks caption Donut). `DragTrigger` (macOS) dan `DragHook` (Windows) membaca setelan di setiap event, tanpa pasang ulang hook.
+
+**Peluncuran:** `LaunchMode`: `isBackground` (`--background`, atau Apple Event login item di macOS), `opensControlCenter` (`!background && openWindowOnManualLaunch`), `showsInDock`, `closeKeepsRunning`. Start dengan file (Quick Action, menu klik kanan) dan `--selftest` ikut senyap. Start manual kedua / klik Dock membuka jendela (`applicationShouldHandleReopen`, `SingleInstance.ShowToken`). Login: macOS `SMAppService.mainApp` (status sistem = kebenaran); Windows `LoginItem` menulis `HKCU\...\Run\PutaranFile = "<exe>" --background` lewat `IRegistry` (diuji dengan registri palsu), dan `Refresh` memperbaiki jalur bila app dipindah. Start `--background` kedua saat app sudah jalan keluar tanpa melakukan apa pun.
+
+**Control Center:** enam halaman (Beranda, Umum, Pintasan & Gestur, Lingkaran Donut, Tampilan, Engine & Tentang) memakai ulang potongan Popover (drop zone, antrean, kartu setup, penyimpanan, Quick Setup pada start pertama), jadi keduanya tidak bisa berbeda. Pratinjau Donut memakai `DonutContent` (macOS) / `DonutView` (Windows) yang sama dengan Donut asli. Ukuran Donut: cincin 320 pt digambar normal lalu diskalakan (layer di macOS, `Viewbox` + piksel region di Windows). Windows membangun ulang halaman pada tiap perubahan, jadi slider ukuran menyimpan saat tarikan selesai.
+
+**Kontras Donut terang Windows:** alas putih transparan (bukan tint gelap), scrim radial lembut di bawah tiap label, tepi irisan = garis gelap di atas garis putih, `Seimbang` menaikkan semuanya satu tingkat dan tint backdrop Acrylic; kaca tidak pernah buram solid. Diperiksa dari `windows-selftest-screens` (`donut_light_*`, `*_firm_*`).
+
+**Bukti:** lihat `docs/HANDOFF.md` (v0.4.0).

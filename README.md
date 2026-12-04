@@ -39,7 +39,7 @@ Keempat berkas ada di bawah batas 2 GiB per file di GitHub Releases, jadi gak ad
 
 ## Cara pakainya
 
-Tahan **⌥ Option** (Mac) atau **Ctrl** (Windows) sambil seret file. Lingkaran kaca muncul di kursor; lepas file di irisan yang kamu mau. Selesai, hasilnya jadi file baru di sebelah aslinya (aslinya gak pernah ditimpa).
+Tahan **⌥ Option** (Mac) atau **Ctrl** (Windows, bawaannya; bisa diganti di Pintasan & Gestur) sambil seret file. Lingkaran kaca muncul di kursor; lepas file di irisan yang kamu mau. Selesai, hasilnya jadi file baru di sebelah aslinya (aslinya gak pernah ditimpa).
 
 ## Fitur
 
@@ -48,6 +48,7 @@ Tahan **⌥ Option** (Mac) atau **Ctrl** (Windows) sambil seret file. Lingkaran 
 - **Kompres 3 level** — Ringan / Seimbang / Kuat, buat foto, video, audio, dan PDF. Hasilnya gak pernah lebih besar dari aslinya.
 - **Remove BG foto & video, tanpa white halo** — BiRefNet buat nemuin subjek, dekontaminasi warna di tepinya biar gak ada garis putih sisa background. Video keluar sebagai HEVC Alpha (macOS), WebM VP9 Alpha (Windows), ProRes 4444, atau MP4 green screen.
 - **Quick Setup di awal** — kalau semuanya sudah ada di dalam paket, barisnya langsung bertanda **Siap Pakai (Bundled)**: tinggal cek pengaturan bawaan (kompresi, format video, ketajaman, lokasi output) lalu **Mulai Pakai**. Bisa dibuka lagi dari Pengaturan.
+- **Jendela pengaturan, login senyap, pintasan bebas bentrok (v0.4.0)** — dibuka manual, app menampilkan jendela dengan enam halaman. **Jalankan saat login** menaikkan app diam-diam: cuma ikon di Menu Bar atau tray, Donut langsung siap. Tombol penahan seret dan tombol balik sisi bisa diganti, termasuk **scroll saja**, jadi Option+Tab buat pindah jendela gak ketabrak.
 - **0% CPU pas idle** — gak ada daemon. Proses AI cuma hidup selama kerjaan jalan, dan Batal berarti langsung berhenti beserta semua proses anaknya.
 - Plus: Merge PDF, Kompres ZIP, Extract arsip, 720p, dan klik kanan **Remove BG Pro** dari Finder atau Explorer.
 
@@ -162,5 +163,6 @@ Rilis dibuat otomatis oleh GitHub Actions waktu tag `v*.*.*` didorong (`.github/
 **PutaranFile** — *throw it into the ring, done.* A macOS menu-bar app and a Windows tray app (preview). Hold **⌥ (Mac) / Ctrl (Windows) and drag a file** and a Liquid Glass ring appears at your cursor with context-aware actions: convert formats, compress (3 levels), merge PDFs, and **offline AI background removal for photos and video with no white halo**. Free, 100% local, 0% CPU when idle.
 
 - **Download:** [latest release](https://github.com/xvierpalopo/putaranfile/releases/latest). **Standard** (the main download): `PutaranFile-macOS-arm64.dmg` (macOS 14+, Apple Silicon) or `PutaranFile-Windows-x64.zip` (Windows 10/11 x64, preview): conversion, compression and photo background removal work out of the box, video is one click in the app. **Full** (`-Full`): video is inside too. Python, FFmpeg and `filee` are bundled: nothing else to install, fully offline. Neither is signed: on macOS run `xattr -cr /Applications/PutaranFile.app` or use *Open Anyway*; on Windows check `SHA256SUMS.txt`, then *More info → Run anyway*. Upgrading from v0.2.0 keeps your settings and history and does not keep two copies of the same files.
+- **v0.4.0:** a Control Center window (six pages), a silent *Launch at Login* (menu bar / tray only, no window), and remappable drag modifier and flip key (including *scroll only*, so Option+Tab never collides), plus per-category Donut layout.
 - **Quick Setup:** everything the package carries shows as *Siap Pakai (Bundled)*: review the defaults and press *Mulai Pakai*. GPU is auto-detected (Apple, NVIDIA, AMD, Intel, CPU); you can force CPU.
 - **Licences:** MIT for this code. **Video background removal uses MatAnyone (S-Lab License 1.0), non-commercial only.** See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
