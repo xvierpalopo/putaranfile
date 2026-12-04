@@ -7,6 +7,7 @@
     <AssemblyName>PutaranFile</AssemblyName>
     <RootNamespace>PutaranFile.App</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon Condition="Exists('Assets\PutaranFile.ico')">Assets\PutaranFile.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup> <!-- WinForms is only for NotifyIcon: keep its names out of every file (Button, Brush, Application clash with WPF) -->
     <Using Remove="System.Windows.Forms" />
@@ -15,6 +16,9 @@
     <Using Include="System.Linq" />
     <Using Include="System.Threading" />
     <Using Include="System.Threading.Tasks" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\logo.png" LogicalName="logo.png" Condition="Exists('Assets\logo.png')" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\PutaranFile.Core\PutaranFile.Core.csproj" />

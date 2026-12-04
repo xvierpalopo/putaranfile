@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using System.Windows.Media.Effects;
 using PutaranFile.Core;
 using Shapes = System.Windows.Shapes;
@@ -26,10 +27,12 @@ sealed class DonutView : Canvas
     readonly Border _captionPill;
     readonly ScaleTransform _flip = new(1, 1);
     readonly List<Shapes.Path> _bodies = new(), _rims = new();
+    BitmapSource? _backdrop;   // the desktop behind the ring, captured once when the Donut opens
+    Canvas? _glass;
 
     public DonutView()
     {
-        Width = Height = Size; Background = Brushes.Transparent; AllowDrop = true;
+        Width = Height = Size; Background = null; AllowDrop = true;
         RenderTransform = _flip; RenderTransformOrigin = new Point(0.5, 0.5);
         _captionText = Ui.Text("", 12.5, Brushes.White, FontWeights.SemiBold);
         _captionText.TextAlignment = TextAlignment.Center;
@@ -51,7 +54,7 @@ sealed class DonutView : Canvas
     static Color AccentColor => Theme.Accent is SolidColorBrush b ? b.Color : Colors.DodgerBlue;
     Brush BodyFill(bool hover)
     {
-        if (hover) { var c = AccentColor; return new SolidColorBrush(Color.FromArgb(Theme.Light ? (byte)70 : (byte)70, c.R, c.G, c.B)); }
+        if (hover) { var c = AccentColor; return new SolidColorBrush(Color.FromArgb(Theme.Light ? (byte)120 : (byte)110, c.R, c.G, c.B)); }
         return new SolidColorBrush(Theme.Light ? Color.FromArgb(Firm ? (byte)120 : (byte)64, 255, 255, 255) : Color.FromArgb(Firm ? (byte)100 : (byte)15, Firm ? (byte)0 : (byte)255, Firm ? (byte)0 : (byte)255, Firm ? (byte)0 : (byte)255));
     }
     Brush Scrim() => new RadialGradientBrush(
@@ -65,6 +68,36 @@ sealed class DonutView : Canvas
         _hintText.Foreground = new SolidColorBrush(Theme.Light ? Color.FromRgb(60, 62, 72) : Color.FromRgb(214, 216, 224));
         _captionPill.Background = new SolidColorBrush(Theme.Light ? Color.FromArgb(Firm ? (byte)200 : (byte)150, 255, 255, 255) : Color.FromArgb(Firm ? (byte)140 : (byte)80, 0, 0, 0));
         _captionPill.BorderBrush = new SolidColorBrush(Theme.Light ? Color.FromArgb(120, 16, 18, 26) : Color.FromArgb(70, 255, 255, 255));
+    }
+
+    /// <summary>The pixels behind the ring (null: none, then only the translucent tint shows). Blurred and clipped to the ring when the faces are built.</summary>
+    public void SetBackdrop(BitmapSource? bmp) { _backdrop = bmp; if (_bodies.Count > 0 || _glass is not null) Rebuild(); }
+
+    /// <summary>Index of the Slice under a point in ring units, by geometry (slice i is centred at 2π·i/n clockwise from the top): null for the hole, a gap or outside.
+    /// Not a visual hit-test: the icons and labels sit on top of each Slice and would be hit instead.</summary>
+    int? IndexAt(Point p)
+    {
+        var n = SliceCount; if (n == 0) return null;
+        var (rin, rout) = DonutGeometry.Radii(n);
+        double dx = p.X - CenterX, dy = p.Y - CenterY, r = Math.Sqrt(dx * dx + dy * dy);
+        if (r < rin || r > rout) return null;
+        var ang = Math.Atan2(dx, -dy); if (ang < 0) ang += 2 * Math.PI;
+        if (n == 1) return 0;
+        var step = 2 * Math.PI / n; var i = (int)Math.Round(ang / step) % n;
+        // the gap between neighbours stays a gap: stay within the slice's half width minus a little
+        var off = Math.Abs(ang - i * step); if (off > Math.PI) off = 2 * Math.PI - off;
+        return off <= step / 2 - Math.Min(0.02, step / 8) ? i : null;
+    }
+
+    /// <summary>The Slice under a point in ring units (null: a gap, the hole or outside).</summary>
+    public Slice? SliceAt(Point p) => IndexAt(p) is { } i ? (_side == Side.A ? _a : _b)[i] : null;
+    /// <summary>Light the Slice under the point (the pointer of a button drag that delivers no mouse events to the window).</summary>
+    public void HoverAt(Point p) => SetHover(IndexAt(p));
+    /// <summary>Is the point on the ring or the caption (what a click must not dismiss)?</summary>
+    public bool Covers(Point p)
+    {
+        var (rin, rout) = DonutGeometry.Radii(Math.Max(SliceCount, 1)); var d = Math.Sqrt((p.X - CenterX) * (p.X - CenterX) + (p.Y - CenterY) * (p.Y - CenterY));
+        return d <= rout + 4 || new Rect(GetLeft(_captionPill), GetTop(_captionPill), _captionPill.DesiredSize.Width, _captionPill.DesiredSize.Height).Contains(p);
     }
 
     public Side CurrentSide => _side;
@@ -83,7 +116,7 @@ sealed class DonutView : Canvas
     public bool LoadSlices(List<Slice> a, List<Slice> b, string caption, AppSettings s)
     {
         _s = s; _a = a; _b = b; _caption = caption;
-        _side = Side.A; _hover = null; _flip.ScaleX = 1;
+        _side = s.StartSide == Side.B && b.Count > 0 ? Side.B : Side.A; _hover = null; _flip.ScaleX = 1;
         StyleCaption();
         Rebuild();
         return HasSlices;
@@ -91,10 +124,17 @@ sealed class DonutView : Canvas
 
     void Rebuild()
     {
-        Children.Clear(); _bodies.Clear(); _rims.Clear();
+        Children.Clear(); _bodies.Clear(); _rims.Clear(); _glass = null;
         var slices = _side == Side.A ? _a : _b;
         var n = slices.Count;
-        if (n == 0) { Children.Add(_captionPill); PlaceCaption(); return; }
+        if (_backdrop is not null) { _glass = BuildGlass(); Children.Add(_glass); }
+        if (n == 0)
+        {   // nothing known about the drag yet (Explorer did not say): a bare ring that fills with Slices the moment a file is dragged over it
+            var (pin, pout) = DonutGeometry.Radii(1);
+            var ring = new CombinedGeometry(GeometryCombineMode.Exclude, new EllipseGeometry(new Point(CenterX, CenterY), pout - 1.5, pout - 1.5), new EllipseGeometry(new Point(CenterX, CenterY), pin + 1.5, pin + 1.5)); ring.Freeze();
+            Children.Add(new Shapes.Path { Data = ring, Fill = BodyFill(false), Stroke = RimBrush(), StrokeThickness = 1.4 });
+            Children.Add(_captionPill); PlaceCaption(); return;
+        }
         var (rin, rout) = DonutGeometry.Radii(n);
         var labels = new List<UIElement>();  // drawn after every body, so no neighbouring slice's tint ever sits on top of a label
         for (var i = 0; i < n; i++)
@@ -135,11 +175,31 @@ sealed class DonutView : Canvas
         UpdateRim();
     }
 
+    /// <summary>Frosted glass: the captured desktop, blurred, with a thin tint, shown only inside the ring and the caption pill (everything else stays 100% clear).</summary>
+    Canvas BuildGlass()
+    {
+        var c = new Canvas { Width = Size, Height = Size, IsHitTestVisible = false };
+        c.Children.Add(new Image { Source = _backdrop, Width = Size, Height = Size, Stretch = Stretch.Fill, Effect = new BlurEffect { Radius = 22, KernelType = KernelType.Gaussian, RenderingBias = RenderingBias.Quality } });
+        var tint = Theme.Light ? Color.FromArgb(Firm ? (byte)120 : (byte)62, 255, 255, 255) : Color.FromArgb(Firm ? (byte)130 : (byte)58, 8, 10, 16);
+        c.Children.Add(new Shapes.Rectangle { Width = Size, Height = Size, Fill = new SolidColorBrush(tint) });
+        return c;
+    }
+
+    void UpdateGlassClip()
+    {
+        if (_glass is null) return;
+        var (rin, rout) = DonutGeometry.Radii(Math.Max(SliceCount, 1));
+        Geometry g = new CombinedGeometry(GeometryCombineMode.Exclude, new EllipseGeometry(new Point(CenterX, CenterY), rout, rout), new EllipseGeometry(new Point(CenterX, CenterY), rin, rin));
+        g = new CombinedGeometry(GeometryCombineMode.Union, g, new RectangleGeometry(new Rect(GetLeft(_captionPill), GetTop(_captionPill), _captionPill.DesiredSize.Width, _captionPill.DesiredSize.Height), 12, 12));
+        g.Freeze(); _glass.Clip = g;
+    }
+
     void PlaceCaption()
     {
         _captionPill.Measure(new Size(Size, 64));
         SetLeft(_captionPill, CenterX - _captionPill.DesiredSize.Width / 2);
         SetTop(_captionPill, Math.Min(Size - _captionPill.DesiredSize.Height - 2, CenterY + DonutGeometry.Radii(Math.Max(SliceCount, 1)).Outer + 12));
+        UpdateGlassClip();
     }
 
     static Brush RimBrush() => Theme.Light
@@ -197,10 +257,10 @@ sealed class DonutView : Canvas
     /// <summary>Appear: scale up from 0.86 with a little overshoot. The animation ends by itself; nothing keeps running afterwards.</summary>
     public void Appear()
     {
-        var sc = new ScaleTransform(0.86, 0.86, CenterX, CenterY);
+        var sc = new ScaleTransform(0.88, 0.88, CenterX, CenterY);
         var group = new TransformGroup(); group.Children.Add(_flip); group.Children.Add(sc);
         RenderTransform = group;
-        var anim = new DoubleAnimation(0.86, 1, TimeSpan.FromMilliseconds(260)) { EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.4 } };
+        var anim = new DoubleAnimation(0.88, 1, TimeSpan.FromMilliseconds(220)) { EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.4 } };
         anim.Completed += (_, _) => RenderTransform = _flip;
         sc.BeginAnimation(ScaleTransform.ScaleXProperty, anim); sc.BeginAnimation(ScaleTransform.ScaleYProperty, anim);
         BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140)) { FillBehavior = FillBehavior.Stop });
@@ -231,10 +291,4 @@ sealed class DonutView : Canvas
         union.Freeze(); return union;
     }
 
-    /// <summary>The whole ring as pixels-per-DIP-scaled outlines, for the window region (blur is only wanted where there is glass).</summary>
-    public (double Inner, double Outer, double CaptionX, double CaptionY, double CaptionW, double CaptionH) RegionInfo()
-    {
-        var (rin, rout) = DonutGeometry.Radii(Math.Max(SliceCount, 1));
-        return (rin, rout, GetLeft(_captionPill), GetTop(_captionPill), _captionPill.DesiredSize.Width, _captionPill.DesiredSize.Height);
-    }
 }

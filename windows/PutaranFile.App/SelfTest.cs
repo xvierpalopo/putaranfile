@@ -32,6 +32,7 @@ static class SelfTest
         Directory.CreateDirectory(dir);
         _log = new StreamWriter(Path.Combine(dir, "selftest.log")) { AutoFlush = true };
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        app.Resources.MergedDictionaries.Add(AppStyles.Dictionary());  // the same implicit styles the real app has
         try { Body(dir); }
         catch (Exception e) { Check(false, $"selftest crashed: {e}"); }
         Check(_fail == 0, "all checks");
@@ -98,18 +99,18 @@ static class SelfTest
             foreach (var page in Enum.GetValues<CcPage>())
             {
                 model.ShowQuickSetup = false; model.ClearPending();
-                var cc = new ControlCenterView(model) { Current = page, Live = true, Width = 1040, Height = 700 }; cc.Rebuild();
-                Render(Path.Combine(dir, $"control_{page.ToString().ToLowerInvariant()}_{mode}.png"), cc, 1040, 700);
+                var cc = new ControlCenterView(model) { Current = page, Live = true }; cc.Rebuild();
+                Render(Path.Combine(dir, $"control_{page.ToString().ToLowerInvariant()}_{mode}.png"), cc, 1100, page == CcPage.Home ? 1300 : 760);
             }
             // a customised layout and the larger / firmer settings, as the editor and the preview show them
             var custom = new AppSettings { GlassClarity = GlassClarity.Seimbang, DonutSize = DonutSize.Besar, Accent = AccentChoice.Ungu };
             custom.Layout.SetHidden("convert-pdf", true, DonutCategory.Foto); custom.Layout.SetOrder(new[] { "convert-webp", "compress" }, DonutCategory.Foto);
             var cm = new AppModel(custom, jobs, new SetupRunner(Env.Real.With("PUTARANFILE_HOME", Path.Combine(dir, "home"))), a => a());
             cm.ShowQuickSetup = false; Theme.Light = light; Theme.Apply(custom); Theme.Light = light;
-            var cc2 = new ControlCenterView(cm) { Current = CcPage.Donut, Live = true, Width = 1040, Height = 700 }; cc2.Rebuild();
-            Render(Path.Combine(dir, $"control_donut_custom_{mode}.png"), cc2, 1040, 700);
-            var cc3 = new ControlCenterView(cm) { Current = CcPage.Theme, Live = true, Width = 1040, Height = 700 }; cc3.Rebuild();
-            Render(Path.Combine(dir, $"control_theme_custom_{mode}.png"), cc3, 1040, 700);
+            var cc2 = new ControlCenterView(cm) { Current = CcPage.Donut, Live = true }; cc2.Rebuild();
+            Render(Path.Combine(dir, $"control_donut_custom_{mode}.png"), cc2, 1100, 760);
+            var cc3 = new ControlCenterView(cm) { Current = CcPage.Theme, Live = true }; cc3.Rebuild();
+            Render(Path.Combine(dir, $"control_theme_custom_{mode}.png"), cc3, 1100, 760);
         }
         Theme.Apply(new AppSettings()); Theme.Light = true;
         var plain = new AppSettings(); var hid = new AppSettings(); hid.Layout.SetHidden("compress", true, DonutCategory.Foto);

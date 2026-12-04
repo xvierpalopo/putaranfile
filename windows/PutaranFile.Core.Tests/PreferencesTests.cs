@@ -41,8 +41,8 @@ public class PreferencesTests
 
         // new knobs: the old behaviour stays the default
         Assert.False(s.LaunchAtLogin); Assert.True(s.OpenWindowOnManualLaunch); Assert.True(s.CloseWindowToTray);
-        Assert.True(s.DragTriggerEnabled); Assert.Equal(DragModifier.Ctrl, s.DragModifier); Assert.Equal(FlipKey.Tab, s.FlipKey); Assert.True(s.ScrollToFlipEnabled);
-        Assert.Equal((DonutSize.Normal, GlassClarity.Bening, AccentChoice.Navy, AppearanceMode.Sistem), (s.DonutSize, s.GlassClarity, s.Accent, s.Appearance));
+        Assert.True(s.DragTriggerEnabled); Assert.Equal(DragModifier.Shift, s.DragModifier); Assert.Equal(FlipKey.Tab, s.FlipKey); Assert.True(s.ScrollToFlipEnabled);
+        Assert.Equal((DonutSize.Normal, GlassClarity.Bening, AccentChoice.Ungu, AppearanceMode.Sistem), (s.DonutSize, s.GlassClarity, s.Accent, s.Appearance));
         Assert.True(s.Layout.IsDefault());
 
         // saving the migrated settings must not lose either generation
@@ -76,10 +76,10 @@ public class PreferencesTests
     public void AnUnknownValueInOneNewFieldFallsBackToItsDefaultAndKeepsEverythingElse()
     {
         using var t = new TempDir();
-        File.WriteAllText(t.Sub("settings.json"), """{ "compress": "kuat", "dragModifier": "hyper", "flipKey": 99, "donutSize": {"x":1}, "accent": "ungu" }""");
+        File.WriteAllText(t.Sub("settings.json"), """{ "compress": "kuat", "dragModifier": "hyper", "flipKey": 99, "donutSize": {"x":1}, "accent": "hijau" }""");
         var s = AppSettings.Load(t.Sub("settings.json"));
-        Assert.Equal((CompressLevel.Kuat, AccentChoice.Ungu), (s.Compress, s.Accent));  // not reset by the bad neighbours
-        Assert.Equal((DragModifier.Ctrl, FlipKey.Tab, DonutSize.Normal), (s.DragModifier, s.FlipKey, s.DonutSize));
+        Assert.Equal((CompressLevel.Kuat, AccentChoice.Hijau), (s.Compress, s.Accent));  // not reset by the bad neighbours
+        Assert.Equal((DragModifier.Shift, FlipKey.Tab, DonutSize.Normal), (s.DragModifier, s.FlipKey, s.DonutSize));
     }
 
     [Fact]
@@ -87,16 +87,16 @@ public class PreferencesTests
     {
         var d = new AppSettings();
         Assert.Equal(default, d.DragModifier); Assert.Equal(default, d.FlipKey); Assert.Equal(default, d.DonutSize);
-        Assert.Equal(default, d.GlassClarity); Assert.Equal(default, d.Accent); Assert.Equal(default, d.Appearance);
+        Assert.Equal(default, d.DragButton); Assert.Equal(default, d.StartSide); Assert.Equal(default, d.GlassClarity); Assert.Equal(default, d.Accent); Assert.Equal(default, d.Appearance);
     }
 
     // ---- gestures
 
     [Fact]
-    public void DragModifierDefaultsToCtrlAndCombinationsNeedBothKeys()
+    public void DragModifierDefaultsToShiftAndCombinationsNeedBothKeys()
     {
         var s = new AppSettings();
-        Assert.True(s.Triggers(HeldKeys.Control)); Assert.False(s.Triggers(HeldKeys.None)); Assert.False(s.Triggers(HeldKeys.Alt));
+        Assert.True(s.Triggers(HeldKeys.Shift)); Assert.False(s.Triggers(HeldKeys.None)); Assert.False(s.Triggers(HeldKeys.Alt));
         s.DragModifier = DragModifier.CtrlAlt;
         Assert.False(s.Triggers(HeldKeys.Control)); Assert.False(s.Triggers(HeldKeys.Alt)); Assert.True(s.Triggers(HeldKeys.Control | HeldKeys.Alt));
         s.DragModifier = DragModifier.Alt;

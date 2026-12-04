@@ -2,6 +2,7 @@ using PutaranFile.Core;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 
 
 namespace PutaranFile.App;
@@ -108,25 +109,9 @@ static class Ui
         return b;
     }
 
-    static ControlTemplate RoundedButton()
-    {
-        var t = new ControlTemplate(typeof(Button));
-        var border = new FrameworkElementFactory(typeof(Border));
-        border.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
-        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(8));
-        border.SetBinding(Border.PaddingProperty, new System.Windows.Data.Binding("Padding") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
-        var cp = new FrameworkElementFactory(typeof(ContentPresenter));
-        cp.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
-        cp.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
-        border.AppendChild(cp);
-        t.VisualTree = border;
-        var dim = new Trigger { Property = UIElement.IsEnabledProperty, Value = false }; dim.Setters.Add(new Setter(UIElement.OpacityProperty, 0.4));
-        var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true }; hover.Setters.Add(new Setter(UIElement.OpacityProperty, 0.85));
-        t.Triggers.Add(dim); t.Triggers.Add(hover);
-        return t;
-    }
+    static ControlTemplate RoundedButton() => AppStyles.ButtonTemplate;
 
-    public static Border Card(UIElement content, Thickness? pad = null) => new() { Child = content, Background = Theme.Card, CornerRadius = new CornerRadius(12), Padding = pad ?? new Thickness(10), Margin = new Thickness(0, 0, 0, 10) };
+    public static Border Card(UIElement content, Thickness? pad = null) => new() { Child = content, Background = Theme.Card, BorderBrush = Theme.Line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = pad ?? new Thickness(16), Margin = new Thickness(0, 0, 0, 14) };
 
     public static StackPanel Stack(params UIElement[] children)
     {
@@ -175,22 +160,45 @@ static class Ui
         return wrap;
     }
 
-    /// <summary>A pill switch with a title and a one-line explanation; the whole row is the click target.</summary>
+    /// <summary>A pill switch with a title and a one-line explanation; the whole row is the click target. The thumb slides and the track fades (140 ms, once); the new value is applied when it lands.</summary>
     public static FrameworkElement Switch(string title, string? hint, bool on, Action<bool> set, bool enabled = true)
     {
-        var track = new Border { Width = 38, Height = 22, CornerRadius = new CornerRadius(11), Background = on ? Theme.Accent : Theme.Faint, VerticalAlignment = VerticalAlignment.Top };
-        track.Child = new System.Windows.Shapes.Ellipse { Width = 16, Height = 16, Fill = on ? Theme.OnAccent : Brushes.White, HorizontalAlignment = on ? HorizontalAlignment.Right : HorizontalAlignment.Left, Margin = new Thickness(3, 0, 3, 0) };
+        var accent = ((SolidColorBrush)Theme.Accent).Color; var off = ((SolidColorBrush)Theme.Faint).Color;
+        var brush = new SolidColorBrush(on ? accent : off);
+        var track = new Border { Width = 40, Height = 22, CornerRadius = new CornerRadius(11), Background = brush, VerticalAlignment = VerticalAlignment.Top };
+        var move = new TranslateTransform(on ? 18 : 0, 0);
+        var thumb = new System.Windows.Shapes.Ellipse { Width = 16, Height = 16, Fill = on ? Theme.OnAccent : Brushes.White, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(3, 0, 0, 0), RenderTransform = move };
+        track.Child = thumb;
         var text = Stack(Text(title, 12.5, wrap: true));
         if (hint is not null) text.Children.Add(Text(hint, 11, Theme.Dim, wrap: true));
-        var row = new DockPanel { Margin = new Thickness(0, 4, 0, 4), Opacity = enabled ? 1 : 0.5, Cursor = enabled ? System.Windows.Input.Cursors.Hand : System.Windows.Input.Cursors.Arrow, Background = Brushes.Transparent };
-        DockPanel.SetDock(track, Dock.Right); track.Margin = new Thickness(12, 0, 0, 0);
+        var row = new DockPanel { Margin = new Thickness(0, 5, 0, 5), Opacity = enabled ? 1 : 0.5, Cursor = enabled ? System.Windows.Input.Cursors.Hand : System.Windows.Input.Cursors.Arrow, Background = Brushes.Transparent };
+        DockPanel.SetDock(track, Dock.Right); track.Margin = new Thickness(14, 0, 0, 0);
         row.Children.Add(track); row.Children.Add(text);
         System.Windows.Automation.AutomationProperties.SetName(row, title);
-        if (enabled) row.MouseLeftButtonUp += (_, _) => set(!on);
+        var busy = false;
+        if (enabled) row.MouseLeftButtonUp += (_, _) =>
+        {
+            if (busy) return; busy = true; var next = !on;
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            brush.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(next ? accent : off, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
+            thumb.Fill = next ? Theme.OnAccent : Brushes.White;
+            var slide = new DoubleAnimation(next ? 18 : 0, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease };
+            slide.Completed += (_, _) => set(next);
+            move.BeginAnimation(TranslateTransform.XProperty, slide);
+        };
         return row;
     }
 
-    public static ProgressBar Bar(double value) => new() { Minimum = 0, Maximum = 1, Value = value, Height = 6, Foreground = Theme.Accent, Background = Theme.Card, BorderThickness = new Thickness(0) };
+    /// <summary>A rounded progress bar (value 0..1). Plain borders: nothing animates by itself.</summary>
+    public static FrameworkElement Bar(double value)
+    {
+        var v = Math.Clamp(value, 0, 1);
+        var g = new Grid { Height = 6 };
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(v, 0.0001), GridUnitType.Star) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(1 - v, 0.0001), GridUnitType.Star) });
+        g.Children.Add(new Border { CornerRadius = new CornerRadius(3), Background = Theme.Card, BorderBrush = Theme.Line, BorderThickness = new Thickness(1), SnapsToDevicePixels = true }); Grid.SetColumnSpan(g.Children[0], 2);
+        var fill = new Border { CornerRadius = new CornerRadius(3), Background = Theme.Accent }; g.Children.Add(fill);
+        return g;
+    }
 
     public sealed class UniformGrid : System.Windows.Controls.Primitives.UniformGrid { }
 }

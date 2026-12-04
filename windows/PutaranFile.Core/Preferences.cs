@@ -10,8 +10,11 @@ namespace PutaranFile.Core;
 /// <summary>Modifier keys held at the moment a drag starts.</summary>
 [Flags] public enum HeldKeys { None = 0, Shift = 1, Control = 2, Alt = 4 }
 
-/// <summary>What is held while dragging a file out of Explorer to open the Donut. <c>Ctrl</c> is the v0.3.0 behaviour.</summary>
-public enum DragModifier { Ctrl, Alt, Shift, CtrlAlt }
+/// <summary>What is held while dragging a file out of Explorer to open the Donut. v0.3.0 used Ctrl; since v0.4.0 the default is Shift (Ctrl+drag means copy and Ctrl+click toggles the selection in Explorer).</summary>
+public enum DragModifier { Shift, Ctrl, Alt, CtrlAlt, None }
+
+/// <summary>The mouse button that drags the file. Left is the normal drag; middle needs no OLE drag, so it uses what Explorer has selected; right is the shell's "drag with the right button".</summary>
+public enum DragButton { Left, Middle, Right }
 
 /// <summary>The key that turns the Donut between Side A and B. <c>None</c> = scroll wheel only: Tab is never captured, so Alt+Tab keeps switching windows.</summary>
 public enum FlipKey { Tab, Space, E, None }
@@ -20,7 +23,7 @@ public enum GestureKey { Flip, Cancel }
 
 public enum DonutSize { Normal, Kecil, Besar }
 public enum GlassClarity { Bening, Seimbang }
-public enum AccentChoice { Navy, Mono, Biru, Ungu, Hijau }
+public enum AccentChoice { Ungu, Navy, Mono, Biru, Hijau }  // Ungu = the colour of the logo, the default since v0.4.0
 public enum AppearanceMode { Sistem, Terang, Gelap }
 
 /// <summary>The six groups the Donut editor shows. Every <see cref="FileClass"/> belongs to exactly one (spreadsheets and presentations are "Dokumen").</summary>
@@ -32,9 +35,16 @@ public static class Prefs
 
     public static HeldKeys Keys(this DragModifier m) => m switch
     {
-        DragModifier.Ctrl => HeldKeys.Control, DragModifier.Alt => HeldKeys.Alt, DragModifier.Shift => HeldKeys.Shift, _ => HeldKeys.Control | HeldKeys.Alt,
+        DragModifier.Ctrl => HeldKeys.Control, DragModifier.Alt => HeldKeys.Alt, DragModifier.Shift => HeldKeys.Shift, DragModifier.None => HeldKeys.None, _ => HeldKeys.Control | HeldKeys.Alt,
     };
-    public static string Title(this DragModifier m) => m switch { DragModifier.Ctrl => "Ctrl", DragModifier.Alt => "Alt", DragModifier.Shift => "Shift", _ => "Ctrl + Alt" };
+    public static string Title(this DragModifier m) => m switch { DragModifier.Ctrl => "Ctrl", DragModifier.Alt => "Alt", DragModifier.Shift => "Shift", DragModifier.None => "Tanpa modifier", _ => "Ctrl + Alt" };
+    public static string Title(this DragButton b) => b switch { DragButton.Middle => "Klik Tengah", DragButton.Right => "Klik Kanan", _ => "Klik Kiri" };
+    public static string Hint(this DragButton b) => b switch
+    {
+        DragButton.Middle => "Tekan roda mouse di atas file lalu geser. Explorer tidak menyeret file dengan klik tengah, jadi Donut memakai file yang sedang terpilih; lepas di atas irisan untuk memilih.",
+        DragButton.Right => "Seret dengan klik kanan, seperti menu \"salin / pindah ke sini\" milik Windows. Lepas di atas irisan.",
+        _ => "Seret biasa dengan klik kiri.",
+    };
 
     /// <summary>Windows virtual-key code (Tab 0x09, Space 0x20, E 0x45); null for <see cref="FlipKey.None"/>.</summary>
     public static int? VirtualKey(this FlipKey k) => k switch { FlipKey.Tab => 0x09, FlipKey.Space => 0x20, FlipKey.E => 0x45, _ => null };
@@ -44,18 +54,43 @@ public static class Prefs
     public static double Scale(this DonutSize s) => s switch { DonutSize.Kecil => 0.85, DonutSize.Besar => 1.25, _ => 1 };
     public static string Title(this GlassClarity c) => c == GlassClarity.Bening ? "Bening" : "Seimbang (Kontras Tinggi)";
     public static string Hint(this GlassClarity c) => c == GlassClarity.Bening ? "Kaca setipis mungkin: latar tetap kelihatan." : "Kaca sedikit lebih pekat: label tetap terbaca di wallpaper ramai atau mode terang.";
-    public static string Title(this AccentChoice a) => a switch { AccentChoice.Navy => "Navy (Bawaan)", AccentChoice.Mono => "Monokrom", _ => a.ToString() };
+    public static string Title(this AccentChoice a) => a switch { AccentChoice.Ungu => "Ungu (Bawaan)", AccentChoice.Navy => "Navy", AccentChoice.Mono => "Monokrom", _ => a.ToString() };
     public static string Title(this AppearanceMode m) => m.ToString();
 
     /// <summary>0xRRGGBB. Navy and monochrome flip to a light tint on a dark window, where the dark one would vanish.</summary>
     public static uint Rgb(this AccentChoice a, bool dark) => a switch
     {
         AccentChoice.Navy => dark ? 0x8AA4FFu : 0x1E3A8Au, AccentChoice.Mono => dark ? 0xE6E6EAu : 0x2B2B30u, AccentChoice.Biru => dark ? 0x4DA3FFu : 0x0A66E0u,
-        AccentChoice.Ungu => dark ? 0xA78BFAu : 0x7C3AEDu, _ => dark ? 0x34D27Au : 0x1F9D55u,
+        AccentChoice.Ungu => dark ? 0xAE84F4u : 0x7D39EEu, _ => dark ? 0x34D27Au : 0x1F9D55u,
     };
 
     /// <summary>Is a drag with <paramref name="pressed"/> held a request for the Donut? Holding more than required still counts (v0.3.0: Ctrl+Shift worked).</summary>
-    public static bool Triggers(this AppSettings s, HeldKeys pressed) => s.DragTriggerEnabled && pressed.HasFlag(s.DragModifier.Keys());
+    public static bool Triggers(this AppSettings s, HeldKeys pressed) => s.DragTriggerEnabled && ModifierWorks(s) && pressed.HasFlag(s.DragModifier.Keys());
+
+    /// <summary>"Tanpa modifier" on the left button would open the Donut for every file drag in Explorer, so it only works with the middle or right button; with the left button it is the Hold-to-Open mode alone.</summary>
+    public static bool ModifierWorks(this AppSettings s) => s.DragModifier != DragModifier.None || s.DragButton != DragButton.Left;
+
+    /// <summary>Hold-to-Open: after the drag has started, keeping the pointer still for <see cref="AppSettings.HoldToOpenMs"/> opens the Donut, no key needed.</summary>
+    public static bool HoldOpens(this AppSettings s) => s.DragTriggerEnabled && s.HoldToOpenEnabled;
+    /// <summary>The pointer may wobble this many pixels and still count as being still.</summary>
+    public const int HoldTolerance = 6;
+    public static bool HoldElapsed(this AppSettings s, double stillMs) => stillMs >= s.HoldToOpenMs;
+
+    /// <summary>Has the pointer moved far enough from where the button went down for it to be a drag (and not a click)?</summary>
+    public static bool DragDistanceReached(this AppSettings s, int dx, int dy) => (long)dx * dx + (long)dy * dy >= (long)s.DragDistance * s.DragDistance;
+
+    /// <summary>The ways the user has to open the Donut right now, as short phrases ("Shift + seret", "tahan 450 ms", "Ctrl+Shift+Space"). Empty = none (the whole trigger is off).</summary>
+    public static List<string> OpenWays(this AppSettings s)
+    {
+        var w = new List<string>();
+        if (s.DragTriggerEnabled)
+        {
+            if (ModifierWorks(s)) w.Add((s.DragModifier == DragModifier.None ? "" : s.DragModifier.Title() + " + ") + (s.DragButton == DragButton.Left ? "seret" : "seret " + s.DragButton.Title().ToLowerInvariant()));
+            if (s.HoldToOpenEnabled) w.Add($"seret lalu tahan {s.HoldToOpenMs} ms");
+        }
+        if (s.GlobalShortcutEnabled) w.Add(s.GlobalShortcutKeys.ToString());
+        return w;
+    }
 
     /// <summary>What a key press does while the Donut is up. Esc always cancels; any other key, Tab included, is left alone unless it is the chosen flip key.</summary>
     public static GestureKey? KeyAction(this AppSettings s, int vk) => vk == VkEscape ? GestureKey.Cancel : s.FlipKey.VirtualKey() == vk ? GestureKey.Flip : null;
@@ -186,7 +221,7 @@ public sealed class DonutLayout
 /// <summary>The v0.4.0 enums never throw on a value they do not know: the first member (the default) is used instead. Must come before the general enum converter.</summary>
 public sealed class LenientEnums : JsonConverterFactory
 {
-    static readonly HashSet<Type> Known = new() { typeof(DragModifier), typeof(FlipKey), typeof(DonutSize), typeof(GlassClarity), typeof(AccentChoice), typeof(AppearanceMode) };
+    static readonly HashSet<Type> Known = new() { typeof(DragModifier), typeof(FlipKey), typeof(DonutSize), typeof(GlassClarity), typeof(AccentChoice), typeof(AppearanceMode), typeof(DragButton), typeof(Side) };
     public override bool CanConvert(Type t) => Known.Contains(t);
     public override JsonConverter CreateConverter(Type t, JsonSerializerOptions o) => (JsonConverter)Activator.CreateInstance(typeof(Conv<>).MakeGenericType(t))!;
 

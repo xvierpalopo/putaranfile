@@ -66,6 +66,14 @@ sealed class PopoverView : Border
     internal void MainTab(Panel into, int recentRows = 4)
     {
         var _body = into;
+        SetupAndNotices(_body);
+        _body.Children.Add(DropZone());
+        Rest(_body, recentRows);
+    }
+
+    /// <summary>The setup card and the duplicate-copies notice (the part of the home page above the drop zone).</summary>
+    internal void SetupAndNotices(Panel _body)
+    {
         if (!_m.Status.Ready || _m.SetupRunning || _m.SetupPhase is AppModel.Phase.Failed or AppModel.Phase.Cancelled) _body.Children.Add(SetupCard());
         if (_m.Duplicates.Count > 0)  // after an upgrade: offered once, never done behind the user's back
         {
@@ -74,7 +82,10 @@ sealed class PopoverView : Border
                 Ui.Button("Bersihkan", () => Confirm("salinan ganda", dupBytes, _m.CleanDuplicates)));
             _body.Children.Add(new Border { Child = note, Background = new SolidColorBrush(Color.FromArgb(26, 232, 137, 12)), CornerRadius = new CornerRadius(12), Padding = new Thickness(10), Margin = new Thickness(0, 0, 0, 12) });
         }
-        _body.Children.Add(DropZone());
+    }
+
+    void Rest(Panel _body, int recentRows)
+    {
         if (_m.Pending.Count > 0) _body.Children.Add(Chips());
         if (_m.Notice is { } n) _body.Children.Add(Ui.Text(n, 11.5, Theme.Warn, wrap: true).Pad(0, 0, 0, 10));
 
@@ -158,7 +169,7 @@ sealed class PopoverView : Border
     }
 
     /// <summary>What can be done with the files dropped on the popover: Side A as chips, Side B under "Lainnya".</summary>
-    UIElement Chips()
+    internal UIElement Chips()
     {
         var a = SlicePlanner.Slices(Side.A, _m.Pending, _m.Settings); var b = SlicePlanner.Slices(Side.B, _m.Pending, _m.Settings);
         var head = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
@@ -188,8 +199,8 @@ sealed class PopoverView : Border
         return Ui.Stack(head, wrap).Pad(0, 0, 0, 10);
     }
 
-    static string StageLabel(string s) => s switch { "mask" => "Mencari objek", "matting" => "Memisahkan latar", "encode" => "Menyimpan", "download" => "Mengunduh", _ => "Memproses" };
-    static string EtaText(TimeSpan t) => t.TotalSeconds >= 90 ? $"±{(int)Math.Round(t.TotalMinutes)} mnt" : $"±{Math.Max((int)Math.Round(t.TotalSeconds), 1)} dtk";
+    internal static string StageLabel(string s) => s switch { "mask" => "Mencari objek", "matting" => "Memisahkan latar", "encode" => "Menyimpan", "download" => "Mengunduh", _ => "Memproses" };
+    internal static string EtaText(TimeSpan t) => t.TotalSeconds >= 90 ? $"±{(int)Math.Round(t.TotalMinutes)} mnt" : $"±{Math.Max((int)Math.Round(t.TotalSeconds), 1)} dtk";
 
     UIElement JobRow(Job j)
     {
@@ -209,7 +220,7 @@ sealed class PopoverView : Border
         return grid;
     }
 
-    static string Ago(DateTime d)
+    internal static string Ago(DateTime d)
     {
         var s = DateTime.Now - d;
         return s.TotalSeconds < 60 ? "baru saja" : s.TotalMinutes < 60 ? $"{(int)s.TotalMinutes} mnt lalu" : s.TotalHours < 24 ? $"{(int)s.TotalHours} jam lalu" : d.ToString("d MMM HH:mm");
@@ -428,6 +439,7 @@ static class UiExt
 {
     public static T Pad<T>(this T e, double l, double t, double r, double b) where T : FrameworkElement { e.Margin = new Thickness(l, t, r, b); return e; }
     public static T Dock<T>(this T e, System.Windows.Controls.Dock d) where T : UIElement { DockPanel.SetDock(e, d); return e; }
+    public static T Center<T>(this T e) where T : FrameworkElement { e.VerticalAlignment = VerticalAlignment.Center; return e; }
     public static T Width<T>(this T e, double w) where T : FrameworkElement { e.Width = w; return e; }
     public static T Align<T>(this T e, HorizontalAlignment a) where T : FrameworkElement { e.HorizontalAlignment = a; return e; }
     public static Button Stretch(this Button b) { b.HorizontalAlignment = HorizontalAlignment.Stretch; b.Margin = new Thickness(0); return b; }

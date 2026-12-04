@@ -26,6 +26,10 @@ sealed class AppModel
     public bool MenuInstalled { get; private set; }
     public string? LoginNote { get; private set; }
     public Action OpenControlCenter { get; set; } = () => { };  // wired by the app: the tray menu, the popover and a second launch open the same window
+    public bool ShortcutRecording { get; set; }  // the Control Center is listening for a new shortcut: the old one must not fire meanwhile
+    public void Refresh() => Raise();
+    public string? ShortcutNote { get; set; }  // set by the app when the global shortcut could not be registered
+    public Action TestDonut { get; set; } = () => { };  // wired by the app: shows the interactive sample Donut at the cursor
     public event Action? Changed;
 
     readonly Env _env = Env.Real;

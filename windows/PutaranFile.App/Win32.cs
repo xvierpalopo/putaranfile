@@ -5,11 +5,11 @@ using PutaranFile.Core;
 
 namespace PutaranFile.App;
 
-/// <summary>The few Win32 calls the app needs: a window that never takes focus, a blurred backdrop, the low-level hooks of the Donut trigger.</summary>
+/// <summary>The few Win32 calls the app needs: a window that never takes focus, the low-level hooks of the Donut trigger.</summary>
 static class Win32
 {
     public const int GWL_EXSTYLE = -20, WS_EX_NOACTIVATE = 0x08000000, WS_EX_TOOLWINDOW = 0x80, WS_EX_TRANSPARENT = 0x20;
-    public const int WH_KEYBOARD_LL = 13, WH_MOUSE_LL = 14, WM_LBUTTONDOWN = 0x201, WM_LBUTTONUP = 0x202, WM_MOUSEMOVE = 0x200, WM_MOUSEWHEEL = 0x20A, WM_KEYDOWN = 0x100, WM_SYSKEYDOWN = 0x104;
+    public const int WH_KEYBOARD_LL = 13, WH_MOUSE_LL = 14, WM_LBUTTONDOWN = 0x201, WM_LBUTTONUP = 0x202, WM_RBUTTONDOWN = 0x204, WM_RBUTTONUP = 0x205, WM_MBUTTONDOWN = 0x207, WM_MBUTTONUP = 0x208, WM_MOUSEMOVE = 0x200, WM_MOUSEWHEEL = 0x20A, WM_KEYDOWN = 0x100, WM_SYSKEYDOWN = 0x104;
     public const int VK_CONTROL = 0x11, VK_SHIFT = 0x10, VK_MENU = 0x12, VK_TAB = 0x09, VK_ESCAPE = 0x1B;
     public static readonly IntPtr HWND_TOPMOST = new(-1);
     public const uint SWP_NOACTIVATE = 0x10, SWP_SHOWWINDOW = 0x40, SWP_NOSIZE = 0x1;
@@ -32,37 +32,26 @@ static class Win32
     [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint flags);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int max);
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr GetModuleHandle(string? name);
-    [DllImport("user32.dll")] static extern int SetWindowCompositionAttribute(IntPtr h, ref WindowCompositionAttributeData data);
-    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int value, int size);
+    [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(POINT p, uint flags);
+    [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr mon, int type, out uint x, out uint y);
+    [DllImport("user32.dll")] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string? title);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
 
-    [StructLayout(LayoutKind.Sequential)] struct AccentPolicy { public int State, Flags, GradientColor, AnimationId; }
-    [StructLayout(LayoutKind.Sequential)] struct WindowCompositionAttributeData { public int Attribute; public IntPtr Data; public int SizeOfData; }
+    /// <summary>DPI of the monitor under a physical screen pixel (the window has no DPI of its own until it has been moved there).</summary>
+    public static uint DpiAt(int x, int y)
+    {
+        try { var m = MonitorFromPoint(new POINT { X = x, Y = y }, 2 /* NEAREST */); if (GetDpiForMonitor(m, 0, out var dx, out _) == 0 && dx > 0) return dx; }
+        catch (Exception e) when (e is EntryPointNotFoundException or DllNotFoundException) { }
+        return 96;
+    }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr GetModuleHandle(string? name);
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int value, int size);
 
     public static void MakeNoActivate(Window w)
     {
         var h = new WindowInteropHelper(w).EnsureHandle();
         SetWindowLongPtr(h, GWL_EXSTYLE, (IntPtr)((long)GetWindowLongPtr(h, GWL_EXSTYLE) | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW));
-    }
-
-    /// <summary>Best-effort blur behind the window (Acrylic where the OS has it). Never throws: the glass is drawn by WPF too, so a window without blur still looks right.
-    /// <paramref name="tintAbgr"/> is 0xAABBGGRR; a tiny alpha keeps the backdrop crystal clear.</summary>
-    public static void EnableBlur(Window w, uint tintAbgr)
-    {
-        try
-        {
-            var h = new WindowInteropHelper(w).EnsureHandle();
-            var accent = new AccentPolicy { State = 4 /* ACRYLICBLURBEHIND; Windows 10 1803+ */, Flags = 2, GradientColor = unchecked((int)tintAbgr) };
-            var size = Marshal.SizeOf(accent); var p = Marshal.AllocHGlobal(size);
-            try
-            {
-                Marshal.StructureToPtr(accent, p, false);
-                var data = new WindowCompositionAttributeData { Attribute = 19 /* WCA_ACCENT_POLICY */, Data = p, SizeOfData = size };
-                SetWindowCompositionAttribute(h, ref data);
-            }
-            finally { Marshal.FreeHGlobal(p); }
-        }
-        catch (Exception e) when (e is EntryPointNotFoundException or DllNotFoundException or COMException) { }
     }
 
     /// <summary>Dark title bar for a dark window (Windows 10 1809+ / 11; attribute 20, 19 on the oldest builds). Best-effort.</summary>

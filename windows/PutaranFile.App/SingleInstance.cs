@@ -9,7 +9,7 @@ static class SingleInstance
 {
     const string MutexName = @"Local\PutaranFile.SingleInstance.v1";
     static readonly string PipeName = "PutaranFile.Files." + Environment.UserName;
-    public const string ShowToken = "--show";
+    public const string ShowToken = "--show", TestDonutToken = "--test-donut";
 
     public static Mutex? TryOwn()
     {

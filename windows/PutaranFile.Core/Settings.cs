@@ -25,14 +25,28 @@ public sealed class AppSettings
 
     // gestures
     public bool DragTriggerEnabled { get; set; } = true;
-    public DragModifier DragModifier { get; set; } = DragModifier.Ctrl;
+    public DragModifier DragModifier { get; set; } = DragModifier.Shift;
     public FlipKey FlipKey { get; set; } = FlipKey.Tab;
     public bool ScrollToFlipEnabled { get; set; } = true;
+    /// <summary>The face the Donut opens on.</summary>
+    public Side StartSide { get; set; } = Side.A;
+    public DragButton DragButton { get; set; } = DragButton.Left;
+    /// <summary>Hold-to-Open: pause the pointer during a drag and the Donut opens without any key. Off by default: a pause is natural while dragging.</summary>
+    public bool HoldToOpenEnabled { get; set; }
+    int _holdMs = 450, _distance = 12;
+    public int HoldToOpenMs { get => _holdMs; set => _holdMs = Math.Clamp(value, 250, 1000); }
+    /// <summary>Pixels the pointer must travel from the button press before it counts as a drag.</summary>
+    public int DragDistance { get => _distance; set => _distance = Math.Clamp(value, 8, 40); }
+    /// <summary>A global shortcut that opens the Donut at the cursor for what is selected in Explorer, no drag needed.</summary>
+    public bool GlobalShortcutEnabled { get; set; }
+    string _shortcut = Shortcut.Default.ToString();
+    public string GlobalShortcut { get => _shortcut; set => _shortcut = Shortcut.TryParse(value, out var sc) ? sc.ToString() : Shortcut.Default.ToString(); }
+    [JsonIgnore] public Shortcut GlobalShortcutKeys => Shortcut.TryParse(_shortcut, out var sc) ? sc : Shortcut.Default;
 
     // look
     public DonutSize DonutSize { get; set; } = DonutSize.Normal;
     public GlassClarity GlassClarity { get; set; } = GlassClarity.Bening;
-    public AccentChoice Accent { get; set; } = AccentChoice.Navy;
+    public AccentChoice Accent { get; set; } = AccentChoice.Ungu;
     public AppearanceMode Appearance { get; set; } = AppearanceMode.Sistem;
     /// <summary>Per-category order and switches of the Donut's Slices.</summary>
     public DonutLayout Layout { get; set; } = new();
