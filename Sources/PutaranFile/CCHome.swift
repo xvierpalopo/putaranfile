@@ -15,7 +15,7 @@ struct HomePage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            if !setup.status.ready || setup.isRunning { SetupCard(setup: setup) }
+            if !setup.status.ready || setup.isRunning { SetupBanner(setup: setup) { go(.engines) }.transition(.opacity) }
             if !model.duplicates.isEmpty { duplicates }
             DropHero(model: model)
             if !model.pending.isEmpty { PendingActions(model: model) }
@@ -26,6 +26,7 @@ struct HomePage: View {
                 if !jobs.recent.isEmpty { history } else if jobs.jobs.isEmpty { steps }
             }.id("activity")
         }
+        .animation(CC.fast, value: !setup.status.ready || setup.isRunning)  // the banner fades in and out; nothing else here moves on its own
     }
 
     // MARK: banners
@@ -231,7 +232,7 @@ private struct DropHero: View {
         ZStack {
             shape.fill(targeted ? AnyShapeStyle(.tint.opacity(0.12)) : AnyShapeStyle(Color.primary.opacity(0.04)))
             shape.strokeBorder(targeted ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.primary.opacity(0.26)), style: StrokeStyle(lineWidth: targeted ? 2.4 : 1.6, dash: [6, 5]))
-                .shadow(color: targeted ? Color.accentColor.opacity(0.5) : .clear, radius: 9)
+                .shadow(color: targeted ? model.settings.accent.color.opacity(0.5) : .clear, radius: 9)
             VStack(spacing: 5) {
                 Image(systemName: targeted ? "arrow.down.circle.fill" : "square.and.arrow.down").font(.system(size: 34, weight: .light))
                     .foregroundStyle(targeted ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)).padding(.bottom, 2)
@@ -269,8 +270,8 @@ private struct PendingActions: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
-        let a = SlicePlanner.slices(side: .a, files: model.pending, settings: model.settings)
-        let b = SlicePlanner.slices(side: .b, files: model.pending, settings: model.settings)
+        let a = SlicePlanner.slices(side: .a, files: model.pending, settings: model.settings, access: model.access)
+        let b = SlicePlanner.slices(side: .b, files: model.pending, settings: model.settings, access: model.access)
         CCCard(title: nil) {
             HStack {
                 Text("\(model.pending.count) file siap · pilih aksi").font(.system(size: 12.5, weight: .semibold))

@@ -30,6 +30,14 @@ final class PageStackView: NSView {
 
     override var isFlipped: Bool { true }
 
+    /// Only the page on screen takes the pointer. A hosting view keeps answering `hitTest` while it is hidden (SwiftUI replies wherever its own tree has
+    /// something that can be clicked or scrolled, `isHidden` or not), and the pages built later sit ABOVE the visible one: they swallowed its clicks wherever
+    /// their hidden layout had a control, a scroller or a hit area, so switches, chips and buttons on the page in front stopped answering.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard !isHidden, let t = current, let page = pages[t] else { return nil }
+        return page.view.hitTest(convert(point, from: superview))
+    }
+
     @MainActor func update(tab: CCTab, built: Set<CCTab>, make: (CCTab, PageFlag) -> AnyView) {
         for t in CCTab.allCases where built.contains(t) && pages[t] == nil {
             let flag = PageFlag(active: t == tab)

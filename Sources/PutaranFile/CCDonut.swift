@@ -267,6 +267,9 @@ struct DonutPage: View {
                         HStack(spacing: 8) {
                             Image(systemName: sl.symbol).frame(width: 18).foregroundStyle(hidden ? .tertiary : .secondary)
                             Text(sl.title).foregroundStyle(hidden ? .tertiary : .primary)
+                            if case .removeBG(let m) = sl.action, let why = RemoveBGAccess.whyNot(m, tier: s.profile, installed: model.installed) {
+                                Text(s.profile.rank < (m == .photo ? StorageProfile.photo : .full).rank ? "di luar paket ini" : "belum terpasang").font(.system(size: 10.5)).foregroundStyle(.orange).help(why)
+                            }
                             Spacer(minLength: 4)
                             Toggle("", isOn: Binding(get: { !hidden }, set: { model.settings.layout.setHidden(sl.id, !$0, in: category) }))
                                 .labelsHidden().toggleStyle(.switch).controlSize(.small)
@@ -283,7 +286,7 @@ struct DonutPage: View {
                 .clipShape(CC.card).overlay(CC.card.strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
                 .frame(height: CGFloat(min(shown.count, 9)) * 34 + 12)
             }
-            Text("Pratinjau menampilkan semua pilihan; Donut asli melewati format file itu sendiri.").font(.system(size: 10.5)).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
+            Text("Pratinjau menampilkan semua pilihan. Donut asli hanya menampilkan yang cocok dengan jenis filenya, dan menyembunyikan Remove BG yang belum ada di paketmu.").font(.system(size: 10.5)).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button("Reset Kategori") { model.settings.layout.reset(category) }.disabled(!s.layout.isCustomized(category))
                 Button("Reset Semua ke Default") { model.settings.layout.resetAll() }.disabled(s.layout.isDefault)

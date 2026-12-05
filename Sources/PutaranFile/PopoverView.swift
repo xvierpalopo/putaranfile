@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import DonutCore
 import ServiceManagement
 import SwiftUI
@@ -21,6 +22,13 @@ final class AppModel: ObservableObject {
     @Published var tab = Tab.main
     @Published var pending: [URL] = []  // dropped on the Popover, waiting for an action chip
     @Published var loginNote: String?
+    @Published private(set) var installed: InstalledEngines  // which AI engines are really on disk (the Donut shows Remove BG only for those the pack includes)
+    @Published var packStep: PackChange.Step?  // the question on screen while moving to a smaller pack (nil = none)
+    @Published private(set) var packBusy = false  // measuring the disk, or deleting
+    @Published var packNote: String?  // what the last pack change did, in words
+    @Published private(set) var freeBytes: Int64?  // free space where the runtime lives
+    @Published private(set) var homeReset = 0  // the Control Center bumps it when the window comes back from the menu bar: it opens on Beranda
+    private var statusWatch: AnyCancellable?
     @Published var shortcutNote: String?  // why the global shortcut is not (or only warily) working: taken by another app, a system shortcut…
     @Published var finderNote: String?  // the last problem reading Finder's selection (permission, nothing selected…)
     @Published var finderAccess = FinderSelection.Access.undetermined
@@ -29,20 +37,82 @@ final class AppModel: ObservableObject {
     var testDonut: () -> Void = {}  // wired by the AppDelegate: the interactive sample Donut at the pointer
     var openControlCenter: () -> Void = {}  // wired by the AppDelegate: the Popover and the menu bar both open the same window
     var onSettingsChange: (_ old: AppSettings, _ new: AppSettings) -> Void = { _, _ in }  // look, Dock icon: applied by the AppDelegate
+    var persistsSettings = true  // the self-test turns it off: its screenshots may change a setting without writing the user's defaults
     @Published var settings: AppSettings {
         didSet {
-            settings.save()
+            if persistsSettings { settings.save() }
             if settings.profile != oldValue.profile { engine.refresh(profile: settings.profile) }
             onSettingsChange(oldValue, settings)
         }
     }
 
-    init(jobs: JobCenter, settings: AppSettings = .load(installed: Setup.installedProfile())) {
+    init(jobs: JobCenter, settings: AppSettings = .load(installed: Setup.installedProfile()), engine: EngineSetup? = nil) {
         self.jobs = jobs
         self.settings = settings
-        engine = EngineSetup(profile: settings.profile)
+        self.engine = engine ?? EngineSetup(profile: settings.profile)
+        installed = Setup.installedEngines()
+        freeBytes = Runtime.freeBytes(at: Runtime.home())
         showQuickSetup = !settings.hasCompletedOnboarding
         scanDuplicates()  // once at startup; the hashes are cached, so a later launch costs nothing
+        // an install that finishes, a cancelled one, a deletion: the Donut follows what is on disk without being told
+        statusWatch = self.engine.$status.dropFirst().sink { [weak self] _ in DispatchQueue.main.async { MainActor.assumeIsolated { self?.refreshInstalled() } } }
+    }
+
+    /// Where Remove BG may be offered right now: the chosen pack AND an installed engine.
+    var access: RemoveBGAccess { .resolve(tier: settings.profile, installed: installed) }
+
+    func refreshInstalled() {
+        let now = Setup.installedEngines()
+        if now != installed { installed = now }
+    }
+
+    func refreshFree() { freeBytes = Runtime.freeBytes(at: Runtime.home()) }
+
+    /// A new window starts on Beranda, wherever the last one was left.
+    func resetControlCenterTab() { homeReset += 1 }
+
+    // MARK: engine pack (Konversi saja / + Remove BG Foto / + Foto & Video)
+
+    /// The user picked a pack. Bigger or equal: it just changes. Smaller while its AI files are on disk: two questions first (`PackChange`);
+    /// nothing is ever deleted without the second yes.
+    func requestProfile(_ p: StorageProfile) {
+        guard p != settings.profile, !packBusy, packStep == nil else { return }
+        packNote = nil
+        let current = settings.profile
+        guard p.rank < current.rank else { settings.profile = p; return }
+        packBusy = true
+        Task {
+            let disk = await Task.detached(priority: .userInitiated) { Storage.packDisk() }.value
+            packBusy = false
+            switch PackChange.start(current: current, target: p, disk: disk) {
+            case .apply(let target): settings.profile = target
+            case .ask(let step): packStep = step
+            }
+        }
+    }
+
+    func packEvent(_ e: PackChange.Event) {
+        guard let step = packStep, !packBusy else { return }
+        let r = PackChange.reduce(step, e)
+        packStep = r.next
+        switch r.effect {
+        case nil: break
+        case .apply(let target)?:
+            settings.profile = target
+            packNote = DeleteCopy.keptNote(step.plan, size: gb)
+        case .abort?: packNote = nil
+        case .deleteThenApply(let plan, let target)?:
+            packBusy = true
+            Task {
+                do {
+                    try await Task.detached(priority: .userInitiated) { try PackChange.delete(plan) }.value
+                    settings.profile = target
+                    packNote = DeleteCopy.deletedNote(plan, size: gb)
+                } catch { packNote = DeleteCopy.failedNote("\(error)") }  // the pack stays, so nothing says one thing and does another
+                packBusy = false
+                engine.refresh(profile: settings.profile); refreshInstalled(); refreshFree(); refreshUsage(); scanDuplicates()  // the numbers on screen follow at once
+            }
+        }
     }
 
     func scanDuplicates() { Task { duplicates = await Task.detached(priority: .utility) { Storage.duplicates() }.value } }
@@ -50,7 +120,7 @@ final class AppModel: ObservableObject {
     /// Offered, never automatic: the user's click plus the confirmation of `remove`.
     func cleanDuplicates() {
         let d = duplicates
-        remove("salinan ganda (\(d.map(\.title).joined(separator: ", ")))", d.map(\.bytes).reduce(0, +)) { try Storage.removeDuplicates(d) }
+        remove(DeleteCopy.duplicates(d.map(\.title).joined(separator: ", "), bytes: d.map(\.bytes).reduce(0, +), size: gb)) { try Storage.removeDuplicates(d) }
     }
 
     /// Writes the Finder workflow, then opens the System Settings pane where the user ticks it (macOS keeps that switch per user).
@@ -72,38 +142,47 @@ final class AppModel: ObservableObject {
         if install, engine.status.canPrepare { engine.start(profile: settings.profile) }
     }
 
+    /// Measures again in the background. The numbers on screen stay until the new ones arrive (nothing collapses into "Menghitung…" and grows back):
+    /// only the very first measurement shows the placeholder.
     func refreshUsage() {
-        usage = nil
         Task { usage = await Task.detached { Storage.usage() }.value }
     }
 
     /// Deleting is the user's click plus this confirmation; `Storage` itself refuses to leave the PutaranFile folder or follow a symlink.
-    func remove(_ what: String, _ bytes: Int64, _ action: @escaping () throws -> Void) {
+    func remove(_ c: DeleteCopy.Confirm, _ action: @escaping () throws -> Void) {
         let a = NSAlert()
-        a.messageText = "Hapus \(what)?"
-        a.informativeText = "Membebaskan ±\(gb(bytes)). Bisa dipasang lagi kapan saja lewat Siapkan Engine."
-        a.addButton(withTitle: "Hapus"); a.addButton(withTitle: "Batal")
+        a.messageText = c.title
+        a.informativeText = c.message
+        a.addButton(withTitle: c.button); a.addButton(withTitle: DeleteCopy.cancelButton)
         guard a.runModal() == .alertFirstButtonReturn else { return }
-        do { try action(); storageNote = "\(what) dihapus." } catch { storageNote = "\(error)" }
+        do { try action(); storageNote = c.done } catch { storageNote = "\(error)" }
         engine.refresh(profile: settings.profile)
         refreshUsage()
         scanDuplicates()
     }
 
-    /// Remove BG on photos and videos; the video format and edge mode come from Pengaturan.
-    func add(_ urls: [URL]) {
-        let skipped = jobs.submitRemoveBG(urls, settings: settings)
-        notice = skipped.isEmpty ? nil : "\(skipped.count) file dilewati: hanya foto dan video."
+    /// Remove BG on photos and videos; the video format and edge mode come from Pengaturan. What the pack (or a missing engine) does not cover is
+    /// not started: it would only fail. Returns false when something was refused (the caller can then show the window that says why).
+    @discardableResult
+    func add(_ urls: [URL]) -> Bool {
+        let acc = access, kinds = Set(urls.compactMap(MediaKind.of))
+        let refused = [Media.photo, .video].filter { kinds.contains($0) && !acc.allows($0) }
+        let reasons = refused.compactMap { RemoveBGAccess.whyNot($0, tier: settings.profile, installed: installed) }
+        let skipped = jobs.submitRemoveBG(urls.filter { MediaKind.of($0).map(acc.allows) ?? true }, settings: settings)
+        let other = skipped.count
+        notice = ((reasons + (other == 0 ? [] : ["\(other) file dilewati: hanya foto dan video."])).joined(separator: " ")).nilIfEmpty
+        return reasons.isEmpty
     }
 
     /// A drop on the Popover: show what can be done with it (the same Slices as the Donut) instead of guessing.
     func stage(_ urls: [URL]) {
         pending = urls
-        notice = SlicePlanner.slices(side: .a, files: urls, settings: settings).isEmpty ? "Belum ada aksi untuk jenis file ini." : nil
+        notice = SlicePlanner.slices(side: .a, files: urls, settings: settings, access: access).isEmpty ? "Belum ada aksi untuk jenis file ini." : nil
     }
 
     /// A Slice or a chip was chosen for `urls`: run it, and remember it so the favourite conversions move up on Side A.
     func choose(_ s: Slice, _ urls: [URL]) {
+        if case .removeBG(let m) = s.action, let why = RemoveBGAccess.whyNot(m, tier: settings.profile, installed: installed) { notice = why; pending = []; return }
         var files = urls
         let cls = SlicePlanner.primaryClass(of: urls)
         if case .convert(let f) = s.action {  // same kind of file as the Donut offered, and not already in the target format
@@ -154,6 +233,8 @@ final class AppModel: ObservableObject {
         if p.runModal() == .OK, let u = p.url { settings.outputFolder = u }
     }
 }
+
+extension String { var nilIfEmpty: String? { isEmpty ? nil : self } }
 
 func stageLabel(_ s: String) -> String {
     ["mask": "Mencari objek", "matting": "Memisahkan latar", "encode": "Menyimpan", "download": "Mengunduh"][s] ?? "Memproses"
@@ -237,10 +318,10 @@ struct DropZone: View {
             }
             .controlSize(.small)
         }
-        .foregroundStyle(targeted ? Color.accentColor : .secondary)
+        .foregroundStyle(targeted ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
         .frame(maxWidth: .infinity, minHeight: 104)
-        .background(RoundedRectangle(cornerRadius: 14).fill(targeted ? Color.accentColor.opacity(0.10) : Color.primary.opacity(0.04)))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(targeted ? Color.accentColor : Color.primary.opacity(0.25),
+        .background(RoundedRectangle(cornerRadius: 14).fill(targeted ? AnyShapeStyle(.tint.opacity(0.10)) : AnyShapeStyle(Color.primary.opacity(0.04))))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(targeted ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.primary.opacity(0.25)),
                                                                   style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])))
         .animation(.spring(response: 0.3, dampingFraction: 0.8), value: targeted)
         .onDrop(of: [.fileURL], isTargeted: $targeted) { providers in
@@ -260,8 +341,8 @@ struct Chips: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
-        let a = SlicePlanner.slices(side: .a, files: model.pending, settings: model.settings)
-        let b = SlicePlanner.slices(side: .b, files: model.pending, settings: model.settings)
+        let a = SlicePlanner.slices(side: .a, files: model.pending, settings: model.settings, access: model.access)
+        let b = SlicePlanner.slices(side: .b, files: model.pending, settings: model.settings, access: model.access)
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("\(model.pending.count) file · pilih aksi").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
@@ -283,50 +364,6 @@ struct Chips: View {
     }
 }
 
-/// First-Run Setup: only on screen while something is missing or the installer is working.
-struct SetupCard: View {
-    @ObservedObject var setup: EngineSetup
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Siapkan PutaranFile").font(.caption.weight(.semibold))
-            ForEach(setup.status.items) { i in
-                HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: i.ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill").foregroundStyle(i.ok ? .green : .orange).frame(width: 16)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(i.title).font(.callout)
-                        Text(i.detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        if let f = i.fix {
-                            HStack(spacing: 6) {
-                                Text(f).font(.system(.caption2, design: .monospaced)).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
-                                Button("Salin") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(f, forType: .string) }
-                                    .controlSize(.mini).help(f)
-                            }
-                        }
-                    }
-                }
-            }
-            switch setup.phase {
-            case .running(let p, let label):
-                ProgressView(value: p) { Text("\(label) · \(Int(p * 100))%").font(.caption).foregroundStyle(.secondary) }
-                Button("Batal") { setup.cancel() }.controlSize(.small)
-            case .failed(let why):
-                Text(why).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
-                Button("Coba Lagi") { setup.start(profile: setup.profile) }.controlSize(.small).disabled(!setup.status.canPrepare)
-            case .cancelled:
-                Text("Dibatalkan. Unduhan yang sudah masuk dilanjutkan saat Anda mencoba lagi.").font(.caption).foregroundStyle(.secondary)
-                Button("Siapkan Engine") { setup.start(profile: setup.profile) }.controlSize(.small).disabled(!setup.status.canPrepare)
-            case .idle:
-                Button("Siapkan Engine") { setup.start(profile: setup.profile) }.controlSize(.small).disabled(!setup.status.canPrepare)
-            }
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color.orange.opacity(0.10)))
-    }
-}
-
-
 func gb(_ b: Int64) -> String {
     let f = ByteCountFormatter(); f.countStyle = .file; f.allowsNonnumericFormatting = false  // "0 KB", never "Zero KB"
     return f.string(fromByteCount: b)
@@ -342,31 +379,46 @@ func card<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some Vie
     .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.05)))
 }
 
-/// "Siap Pakai (Bundled)" when the app package covers the profile (nothing to download), "Terpasang" for an earlier install, else what it would download.
+/// "Sudah termasuk di app" when the app package covers the profile (nothing to download), "Terpasang" for an earlier install, else what it would download.
 private func profileState(_ p: StorageProfile) -> String {
     let st = Setup.status(profile: p)
-    if st.ready { return st.items.allSatisfy(\.bundled) ? "Siap Pakai (Bundled)" : "Terpasang" }
+    if st.ready { return st.items.allSatisfy(\.bundled) ? "Sudah termasuk di app" : "Terpasang" }
     return "unduh ±\(gb(Setup.downloadBytes(profile: p)))"
 }
 
-/// The three engine packages as radio rows (Quick Setup and the Control Center's Engine page).
+/// The three engine packages as radio rows (Quick Setup and the Control Center's Engine page). A smaller pack than the current one goes through
+/// `AppModel.requestProfile`, which asks before it touches any AI file on disk.
 struct ProfileChoice: View {
     @ObservedObject var model: AppModel
+    var noteLines = 2  // how many lines the result note may take; the slot keeps that height whether there is a note or not (the wide Control Center card needs 1)
 
     var body: some View {
         ForEach(StorageProfile.allCases, id: \.self) { p in
-            Button { model.settings.profile = p } label: {
-                HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: model.settings.profile == p ? "largecircle.fill.circle" : "circle").foregroundStyle(model.settings.profile == p ? Color.accentColor : .secondary)
+            let on = model.settings.profile == p
+            Button { model.requestProfile(p) } label: {
+                HStack(alignment: .top, spacing: 10) {
+                    RadioDot(on: on).padding(.top, 1.5)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("\(p.title) · \(profileState(p))").font(.callout)
-                        Text(p.detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Text("\(p.title) · \(profileState(p))").font(.callout).lineLimit(1)
+                        Text(p.detail).font(.caption).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 0)
                 }.contentShape(Rectangle())
-            }.buttonStyle(.plain)
+            }
+            .buttonStyle(.plain).disabled(model.packBusy)
+            .accessibilityElement(children: .combine).accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
         }
-        if let free = Runtime.freeBytes(at: Runtime.home()) { Text("Ruang kosong: \(gb(free))").font(.caption2).foregroundStyle(.tertiary) }
+        Text("Ruang kosong: \(model.freeBytes.map(gb) ?? "—")").font(.caption2).foregroundStyle(.tertiary)
+        // "Memeriksa file AI di disk…" and the note of the last change share ONE slot of a fixed height, last in the card: neither appearing nor going away moves anything
+        ZStack(alignment: .topLeading) {
+            Text(String(repeating: "\n", count: noteLines - 1) + " ").font(.system(size: 11.5)).hidden()  // reserves the lines
+            if model.packBusy {
+                HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Memeriksa file AI di disk…").font(.system(size: 11.5)).foregroundStyle(.secondary) }
+            } else if let n = model.packNote {
+                Text(n).font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(noteLines).help(n)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 }
 
@@ -386,17 +438,16 @@ struct QuickSetupView: View {
                     card("Perangkat dan akselerasi") {
                         Label(model.hardware.name, systemImage: "cpu").font(.callout)
                         ForEach(model.hardware.lines(mode: model.settings.device), id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
-                        Picker("", selection: $model.settings.device) { ForEach(DeviceMode.allCases, id: \.self) { Text($0.title).tag($0) } }
-                            .pickerStyle(.segmented).labelsHidden()
+                        CCChoice(options: DeviceMode.allCases, selection: model.settings.device, title: \.title, pick: { model.settings.device = $0 }, minWidth: 120)
                     }
                     card("Paket engine (hemat penyimpanan)") { ProfileChoice(model: model) }
                     card("Pengaturan utama") {
                         Text("Tingkat kompresi").font(.caption)
-                        Picker("", selection: $model.settings.compress) { ForEach(CompressLevel.allCases, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.segmented).labelsHidden()
+                        CCChoice(options: CompressLevel.allCases, selection: model.settings.compress, title: \.title, pick: { model.settings.compress = $0 }, minWidth: 84)
                         Text("Format video Remove BG").font(.caption)
-                        Picker("", selection: $model.settings.video) { ForEach(VideoPreset.offered, id: \.self) { Text($0.shortTitle).tag($0) } }.pickerStyle(.segmented).labelsHidden()
+                        CCChoice(options: VideoPreset.offered, selection: model.settings.video, title: \.shortTitle, pick: { model.settings.video = $0 }, minWidth: 100)
                         Text("Ketajaman potongan").font(.caption)
-                        Picker("", selection: $model.settings.edge) { ForEach(EdgeMode.allCases, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.segmented).labelsHidden()
+                        CCChoice(options: EdgeMode.allCases, selection: model.settings.edge, title: \.title, pick: { model.settings.edge = $0 }, minWidth: 84)
                         OutputFolderPicker(model: model)
                     }
                     card("Finder") { QuickActionButton(model: model) }
@@ -406,14 +457,14 @@ struct QuickSetupView: View {
             VStack(spacing: 6) {
                 if model.engine.status.ready {  // everything the chosen profile needs is already here: review the defaults and go
                     Button { model.finishQuickSetup(install: false) } label: { Text("Mulai Pakai").frame(maxWidth: .infinity) }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(AccentButtonStyle())
                 } else {
                     Button { model.finishQuickSetup(install: true) } label: { Text("Simpan & Siapkan Engine").frame(maxWidth: .infinity) }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(AccentButtonStyle())
                     Button { model.finishQuickSetup(install: false) } label: { Text("Simpan & Lewati Dulu").frame(maxWidth: .infinity) }
+                        .buttonStyle(QuietButtonStyle())
                 }
             }
-            .controlSize(.large)
         }
     }
 }
@@ -464,7 +515,7 @@ struct StorageSection: View {
             if heading { Text("Penyimpanan").font(.caption.weight(.semibold)).foregroundStyle(.secondary) }
             if let u = model.usage {
                 Text("PutaranFile memakai \(gb(u.total))" + (u.bundled > 0 ? " di folder data, dan \(gb(u.bundled)) di dalam app" : "")).font(.callout)
-                ForEach([("Konverter filee", u.filee), ("Model Foto (BiRefNet)", u.photoModel), ("Mesin Python (Foto)", u.engine), ("Modul Video (PyTorch, MatAnyone)", u.video)], id: \.0) { r in
+                ForEach([("Konverter file (filee)", u.filee), ("AI Hapus Latar Foto (BiRefNet)", u.photoModel + u.engine), ("AI Hapus Latar Video (MatAnyone · PyTorch)", u.video)], id: \.0) { r in
                     HStack { Text(r.0); Spacer(); Text(gb(r.1)).foregroundStyle(.secondary) }.font(.caption)
                 }
                 if !model.duplicates.isEmpty {
@@ -475,8 +526,8 @@ struct StorageSection: View {
                     }
                 }
                 HStack {
-                    Button("Hapus Modul Video") { model.remove("modul Video", u.video) { try Storage.removeVideo() } }.disabled(u.video == 0)
-                    Button("Hapus Semua AI") { model.remove("semua mesin dan model AI", u.photoModel + u.engine + u.video) { try Storage.removeAI() } }.disabled(u.engine + u.video + u.photoModel == 0)
+                    Button("Hapus AI Video") { model.remove(DeleteCopy.aiVideo(bytes: u.video, size: gb)) { try Storage.removeVideo() } }.disabled(u.video == 0)
+                    Button("Hapus Semua AI") { model.remove(DeleteCopy.allAI(bytes: u.photoModel + u.engine + u.video, size: gb)) { try Storage.removeAI() } }.disabled(u.engine + u.video + u.photoModel == 0)
                 }.controlSize(.small)
             } else {
                 HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Menghitung…").font(.caption).foregroundStyle(.secondary) }
@@ -496,7 +547,7 @@ struct MainTab: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if !setup.status.ready || setup.isRunning { SetupCard(setup: setup) }
+            if !setup.status.ready || setup.isRunning { SetupBanner(setup: setup, compact: true) { model.openControlCenter() } }
             if !model.duplicates.isEmpty {  // after an upgrade: offered once, never done behind the user's back
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "externaldrive.badge.minus").foregroundStyle(.orange)
@@ -562,6 +613,12 @@ private struct SettingsTab: View {
                 .pickerStyle(.radioGroup).labelsHidden()
                 Text(model.settings.video.hint).font(.caption).foregroundStyle(.secondary)
             }
+            section("Ukuran Video (Kompres & Konversi)") {
+                Picker("", selection: $model.settings.videoResolution) { ForEach(VideoResolution.allCases, id: \.self) { Text($0.title).tag($0) } }
+                    .pickerStyle(.menu).labelsHidden().frame(maxWidth: 220, alignment: .leading)
+                Text(model.settings.videoResolution.hint).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(VideoSizeScope.text).font(.caption2).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
+            }
             section("Tingkat Kompresi (Kompres)") {
                 Picker("", selection: $model.settings.compress) {
                     ForEach(CompressLevel.allCases, id: \.self) { Text($0.title).tag($0) }
@@ -587,14 +644,15 @@ struct PopoverView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if !model.showQuickSetup {
+            if !model.showQuickSetup, model.packStep == nil {
                 Picker("", selection: $model.tab) {
                     ForEach(AppModel.Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented).labelsHidden()
             }
 
-            if model.showQuickSetup { QuickSetupView(model: model) }
+            if let step = model.packStep { PackChangeCard(step: step, busy: model.packBusy, send: model.packEvent) }  // the question replaces the page: the popover is small
+            else if model.showQuickSetup { QuickSetupView(model: model) }
             else if model.tab == .main { MainTab(model: model, jobs: jobs, setup: model.engine) } else { SettingsTab(model: model) }
 
             Divider()

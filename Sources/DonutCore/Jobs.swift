@@ -66,17 +66,17 @@ public enum Sidecar {
         let args = arguments(for: job, plan: plan)
         switch job.engine {
         case .rembg:
-            guard let t = locate() else { throw ToolMissing(name: "smart-rembg") }
+            guard let t = locate() else { throw ToolMissing(name: "AI Hapus Latar") }
             // the interpreter that has what THIS job needs (the bundled Python, or a v0.2.0 venv for video); a dev checkout falls back to its own .venv
             let video: Bool = { if case .removeBG(.video) = job.action { return true } else { return false } }()
             let engine = Runtime.engine(markers: Setup.engineMarkers(video ? .full : .photo))
-            if engine == nil, Runtime.bundled() != nil { throw ToolMissing(name: video ? "mesin AI Video" : "mesin AI Foto") }
+            if engine == nil, Runtime.bundled() != nil { throw ToolMissing(name: video ? "AI Hapus Latar Video" : "AI Hapus Latar Foto") }
             return ProcessRunner(executable: t.path, arguments: args, environment: Runtime.environment(engine: engine))
         case .filee:
-            guard let t = locateFilee() else { throw ToolMissing(name: "filee") }
+            guard let t = locateFilee() else { throw ToolMissing(name: "Konverter file (filee)") }
             return ProcessRunner(executable: t.path, arguments: args, environment: Runtime.environment(), captureStdout: true)
         case .ffmpeg:
-            guard let t = locateFFmpeg() else { throw ToolMissing(name: "ffmpeg") }
+            guard let t = locateFFmpeg() else { throw ToolMissing(name: "FFmpeg") }
             let progress = FFmpegProgress()
             return ProcessRunner(executable: t.path, arguments: args, environment: Runtime.environment(), stderrEvents: { progress.event($0) })
         case .zip:
@@ -133,20 +133,21 @@ public struct Job: Identifiable, Equatable, Sendable {
     public let level: CompressLevel
     public let outputDir: URL?
     public let device: DeviceMode
+    public let resolution: VideoResolution  // the size a video is converted or compressed to; Asli = untouched
     public var state = JobState.queued
     public var stage = ""
     public var pct = 0.0
     public var startedAt: Date?
 
     public init(inputs: [URL], action: Action, preset: VideoPreset = .hevcAlpha, edge: EdgeMode = .standar,
-                level: CompressLevel = .seimbang, outputDir: URL? = nil, device: DeviceMode = .auto) {
+                level: CompressLevel = .seimbang, outputDir: URL? = nil, device: DeviceMode = .auto, resolution: VideoResolution = .asli) {
         self.inputs = inputs; self.action = action; self.preset = preset; self.edge = edge; self.level = level; self.outputDir = outputDir
-        self.device = device
+        self.device = device; self.resolution = resolution
     }
 
     public init(input: URL, action: Action, preset: VideoPreset = .hevcAlpha, edge: EdgeMode = .standar,
-                level: CompressLevel = .seimbang, outputDir: URL? = nil, device: DeviceMode = .auto) {
-        self.init(inputs: [input], action: action, preset: preset, edge: edge, level: level, outputDir: outputDir, device: device)
+                level: CompressLevel = .seimbang, outputDir: URL? = nil, device: DeviceMode = .auto, resolution: VideoResolution = .asli) {
+        self.init(inputs: [input], action: action, preset: preset, edge: edge, level: level, outputDir: outputDir, device: device, resolution: resolution)
     }
 
     public var input: URL { inputs[0] }
@@ -167,8 +168,8 @@ public struct Job: Identifiable, Equatable, Sendable {
         switch action {
         case .removeBG(.photo): "Remove BG"
         case .removeBG(.video): "Remove BG · \(preset.shortTitle)"
-        case .convert(let f): f == "folder" ? "Extract" : "Ke \(FormatCatalog.title(f))"
-        case .compress: "Kompres · \(level.title)"
+        case .convert(let f): f == "folder" ? "Extract" : "Ke \(FormatCatalog.title(f))" + (Compress.resizes(self) ? " · \(resolution.shortTitle)" : "")
+        case .compress: "Kompres · \(level.title)" + (Compress.resizes(self) ? " · \(resolution.shortTitle)" : "")
         case .merge: "Merge PDF"
         case .zip: "Kompres ZIP"
         }
@@ -250,7 +251,10 @@ public final class JobCenter: ObservableObject {
     /// `preset` is the video format (a Slice carries its own); edge mode, compression level and output folder come from `settings`.
     @discardableResult
     public func submit(_ files: [URL], action: Action, preset: VideoPreset, settings: AppSettings = AppSettings()) -> [URL] {
-        func job(_ f: [URL]) -> Job { Job(inputs: f, action: action, preset: preset, edge: settings.edge, level: settings.compress, outputDir: settings.outputFolder, device: settings.device) }
+        func job(_ f: [URL]) -> Job {
+            Job(inputs: f, action: action, preset: preset, edge: settings.edge, level: settings.compress, outputDir: settings.outputFolder, device: settings.device,
+                resolution: settings.videoResolution)
+        }
         var skipped: [URL] = []
         switch action {
         case .merge:

@@ -155,7 +155,8 @@ import Testing
         #expect(ids(.a, s) == ["convert-webp", "convert-png", "bg-photo", "convert-pdf"])  // listed first in that order, the rest keep their place, hidden is gone
 
         let video = [URL(fileURLWithPath: "/tmp/putaranfile-preview/a.mp4")]
-        #expect(ids(.a, s, files: video) == ["bg-video", "compress", "convert-gif", "convert-mp3", "convert-mov"])  // Video is untouched
+        var full = s; full.profile = .full  // video Remove BG needs the biggest pack
+        #expect(ids(.a, full, files: video) == ["bg-video", "compress", "convert-gif", "convert-mp3", "convert-mov"])  // Video is untouched
         #expect(ids(.b, s).contains("convert-avif"))
     }
 

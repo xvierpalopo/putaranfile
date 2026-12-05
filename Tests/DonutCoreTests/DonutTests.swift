@@ -81,7 +81,8 @@ import Testing
         #expect(hit(0, 70, 0) == nil)
     }
 
-    private func titles(_ side: Side, _ names: [String], settings: AppSettings = AppSettings()) -> [String] {
+    /// The catalog table is read with the biggest pack (`.full`): which pack shows Remove BG for what is `EnginePackTests`' business.
+    private func titles(_ side: Side, _ names: [String], settings: AppSettings = AppSettings(profile: .full)) -> [String] {
         SlicePlanner.slices(side: side, files: names.map { URL(fileURLWithPath: "/x/\($0)") }, settings: settings).map(\.title)
     }
 
@@ -122,7 +123,7 @@ import Testing
     }
 
     @Test func kompresShowsTheDefaultLevelAndRemoveBGItsSetting() {
-        let s = AppSettings(edge: .ketat, video: .mp4Green, compress: .kuat)
+        let s = AppSettings(edge: .ketat, video: .mp4Green, compress: .kuat, profile: .full)
         let a = SlicePlanner.slices(side: .a, files: [URL(fileURLWithPath: "/x/a.mov")], settings: s)
         #expect(a.first { $0.id == "compress" }?.detail == "Tingkat: Kuat" && a.first { $0.id == "bg-video" }?.detail == "Format: MP4 Green")
         #expect(a.first?.action == .removeBG(.video) && a.first?.preset == .mp4Green && a.allSatisfy(\.enabled))

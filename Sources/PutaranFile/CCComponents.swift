@@ -10,17 +10,60 @@ enum CC {
     static let card = RoundedRectangle(cornerRadius: 14, style: .continuous)
 }
 
-/// A filled accent button: the label turns dark on the light dark-mode tint (white on #AE84F4 would be 2.6:1).
+/// A filled accent button: the label turns dark on the light dark-mode tint (white on #AE84F4 would be 2.6:1). Dimmed when disabled.
 struct AccentButtonStyle: ButtonStyle {
     var compact = false
+    @Environment(\.isEnabled) private var enabled
     func makeBody(configuration c: Configuration) -> some View {
         c.label
             .font(.system(size: compact ? 12 : 13, weight: .semibold))
             .foregroundStyle(AccentChoice.onFill)
             .padding(.horizontal, compact ? 11 : 16).padding(.vertical, compact ? 6 : 8)
             .background(RoundedRectangle(cornerRadius: compact ? 8 : 10, style: .continuous).fill(.tint))
-            .opacity(c.isPressed ? 0.82 : 1)
+            .opacity(enabled ? (c.isPressed ? 0.82 : 1) : 0.4)
             .animation(CC.fast, value: c.isPressed)
+    }
+}
+
+/// The quiet sibling of the accent button: same shape, a neutral fill. For the second choice next to a primary action.
+struct QuietButtonStyle: ButtonStyle {
+    var compact = false
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration c: Configuration) -> some View {
+        c.label
+            .font(.system(size: compact ? 12 : 13, weight: .medium))
+            .foregroundStyle(.primary)
+            .padding(.horizontal, compact ? 11 : 16).padding(.vertical, compact ? 6 : 8)
+            .background(RoundedRectangle(cornerRadius: compact ? 8 : 10, style: .continuous).fill(Color.primary.opacity(c.isPressed ? 0.17 : 0.09)))
+            .opacity(enabled ? 1 : 0.45)
+            .animation(CC.fast, value: c.isPressed)
+    }
+}
+
+/// Only for what cannot be undone: a deep red that holds white text in both appearances.
+struct DangerButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration c: Configuration) -> some View {
+        c.label
+            .font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+            .padding(.horizontal, 16).padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(red: 0.78, green: 0.15, blue: 0.15)))
+            .opacity(enabled ? (c.isPressed ? 0.82 : 1) : 0.45)
+            .animation(CC.fast, value: c.isPressed)
+    }
+}
+
+/// A radio button in the accent colour (the system one stays macOS blue whatever the app's accent is).
+struct RadioDot: View {
+    let on: Bool
+    var body: some View {
+        ZStack {
+            Circle().strokeBorder(on ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.primary.opacity(0.38)), lineWidth: on ? 2 : 1.4)
+            if on { Circle().fill(.tint).padding(4) }
+        }
+        .frame(width: 17, height: 17)
+        .animation(CC.fast, value: on)
+        .accessibilityHidden(true)
     }
 }
 

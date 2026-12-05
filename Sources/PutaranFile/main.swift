@@ -8,6 +8,8 @@ if let cmd = ["--setup", "--doctor"].first(where: CommandLine.arguments.contains
     dispatchMain()
 }
 
+if !CommandLine.arguments.contains("--selftest") { SingleInstance.yieldIfDuplicate() }
+
 MainActor.assumeIsolated {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)  // menu bar only: no Dock icon, never steals focus from Finder

@@ -10,9 +10,9 @@ public enum StorageProfile: String, CaseIterable, Codable, Sendable {
     }
     public var detail: String {
         switch self {
-        case .core: "Konversi dan Kompres. Tanpa AI, tanpa Python."
-        case .photo: "Hapus latar foto dengan BiRefNet. Tanpa PyTorch."
-        case .full: "Foto dan video (MatAnyone, PyTorch). Paling besar."
+        case .core: "Konversi & kompres file saja. Paling ringan."
+        case .photo: "Tambah hapus latar foto otomatis (BiRefNet)."
+        case .full: "Tambah hapus latar foto & video (MatAnyone · PyTorch)."
         }
     }
     /// Disk the profile occupies, MEASURED (docs/HANDOFF.md: installed from nothing, `--no-cache-dir`, nothing left in `.downloads`).
@@ -48,9 +48,9 @@ public struct Hardware: Equatable, Sendable {
 
     /// What the card says for `mode`: where photos, video and the encoder run.
     public func lines(mode: DeviceMode) -> [String] {
-        guard vendor == "apple", mode == .auto else { return ["Foto: CPU", "Video: CPU", "Encoder: x264 (CPU)"] }
+        guard vendor == "apple", mode == .auto else { return ["Hapus latar foto: CPU", "Hapus latar video: CPU", "Simpan video: x264 (CPU)"] }
         // BiRefNet on the CPU provider measured >20x faster than CoreML's (docs/HANDOFF.md); video matting runs on the GPU (mps)
-        return ["Foto: CPU (ONNX, lebih cepat dari CoreML)", "Video: GPU Apple (MPS)", "Encoder: VideoToolbox / x264"]
+        return ["Hapus latar foto: CPU (di Mac ini lebih cepat dari GPU)", "Hapus latar video: GPU Apple (MPS)", "Simpan video: VideoToolbox / x264"]
     }
 }
 
@@ -167,13 +167,13 @@ public enum Storage {
             return cachedSHA256(home.appendingPathComponent(rel), env: env) == e.sha256
         }
         if same("smart-rembg/models/BiRefNet-general.onnx") {
-            let u = rembg.appendingPathComponent("models/BiRefNet-general.onnx"); out.append(Duplicate(path: u, title: "Model BiRefNet", bytes: SetupRunner.size(of: u)))
+            let u = rembg.appendingPathComponent("models/BiRefNet-general.onnx"); out.append(Duplicate(path: u, title: "AI Hapus Latar Foto (BiRefNet)", bytes: SetupRunner.size(of: u)))
         }
         if same("smart-rembg/models/matanyone/model.safetensors"), m.files["smart-rembg/models/matanyone/config.json"] != nil {
-            let u = rembg.appendingPathComponent("models/matanyone"); out.append(Duplicate(path: u, title: "Model MatAnyone", bytes: SetupRunner.size(of: u)))
+            let u = rembg.appendingPathComponent("models/matanyone"); out.append(Duplicate(path: u, title: "AI Hapus Latar Video (MatAnyone)", bytes: SetupRunner.size(of: u)))
         }
         if let want = m.trees?["filee"], fm.fileExists(atPath: home.appendingPathComponent("filee").path), treeDigest(home.appendingPathComponent("filee")) == want {  // the same release, file by file
-            let u = home.appendingPathComponent("filee"); out.append(Duplicate(path: u, title: "Konverter filee", bytes: SetupRunner.size(of: u)))
+            let u = home.appendingPathComponent("filee"); out.append(Duplicate(path: u, title: "Konverter file (filee)", bytes: SetupRunner.size(of: u)))
         }
         let venv = rembg.appendingPathComponent(".venv")
         if fm.fileExists(atPath: venv.path), let site = sitePackages(rembg) {
@@ -181,7 +181,7 @@ public enum Storage {
             let needs = Setup.engineMarkers(fm.fileExists(atPath: site.appendingPathComponent("torch").path) ? .full : .photo)
             let pkg = b.appendingPathComponent("python/lib/python3.12/site-packages")
             if needs.allSatisfy({ fm.fileExists(atPath: pkg.appendingPathComponent($0).path) }), fm.isExecutableFile(atPath: b.appendingPathComponent("python/bin/python3.12").path) {
-                out.append(Duplicate(path: venv, title: "Mesin Python v0.2.0 (venv)", bytes: SetupRunner.size(of: venv)))
+                out.append(Duplicate(path: venv, title: "AI Hapus Latar versi lama (venv v0.2.0)", bytes: SetupRunner.size(of: venv)))
             }
         }
         return out
@@ -192,7 +192,7 @@ public enum Storage {
         try guardedRemove(d.map(\.path), home: Runtime.home(env: env))
     }
 
-    /// "Hapus modul Video": PyTorch, MatAnyone and its model. Remove BG for photos keeps working.
+    /// "Hapus AI Video": PyTorch, MatAnyone and its model. Remove BG for photos keeps working.
     public static func removeVideo(env: Runtime.Env = Runtime.processEnv) throws {
         let home = Runtime.home(env: env)
         try guardedRemove(videoPaths(home.appendingPathComponent("smart-rembg")), home: home)

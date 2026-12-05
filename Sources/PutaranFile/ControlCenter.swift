@@ -13,13 +13,27 @@ final class ControlCenter: NSObject, NSWindowDelegate {
 
     init(model: AppModel) { self.model = model }
 
+    var isMiniaturized: Bool { window?.isMiniaturized ?? false }
+
+    /// Brings the window up, whatever state it was in (never created, hidden in the menu bar, minimized, open behind other apps): in front, key, app active.
+    /// A window that comes back from the menu bar opens on Beranda; one that was already open keeps the page it is on.
     func show() {
+        let coming = !isOpen
         let w = window ?? makeWindow()
         window = w
+        if coming { model.resetControlCenterTab() }
         isOpen = true
         onChange()  // the Dock icon first, so the window comes up as a normal, focusable app window
+        if w.isMiniaturized { w.deminiaturize(nil) }
+        keepOnScreen(w)
         w.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// The frame AppKit restored may belong to a monitor that is gone, or be larger than this screen: it is moved or shrunk, never shown out of reach.
+    private func keepOnScreen(_ w: NSWindow) {
+        let safe = WindowPlacement.safeFrame(saved: w.frame, screens: NSScreen.screens.map(\.visibleFrame))
+        if safe != w.frame { w.setFrame(safe, display: true) }
     }
 
     private func makeWindow() -> NSWindow {
@@ -28,24 +42,25 @@ final class ControlCenter: NSObject, NSWindowDelegate {
         w.title = "PutaranFile"
         w.titlebarAppearsTransparent = true; w.titleVisibility = .hidden
         w.isReleasedWhenClosed = false
-        w.contentMinSize = NSSize(width: 900, height: 560)
+        w.contentMinSize = WindowPlacement.minSize
         let host = NSHostingController(rootView: ControlCenterView(model: model, jobs: model.jobs))
         host.sizingOptions = []  // the window keeps the size the user gave it, whatever the page needs
         w.contentViewController = host
-        w.setContentSize(NSSize(width: 1020, height: 660))
+        w.setContentSize(WindowPlacement.defaultSize)
         w.center()
-        w.setFrameAutosaveName("PutaranFile.ControlCenter")
+        w.setFrameAutosaveName("PutaranFile.ControlCenter")  // size and place are remembered; `keepOnScreen` vets them every time the window is shown
         w.delegate = self
         return w
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        if LaunchMode.closeKeepsRunning(model.settings) {
+        switch LaunchMode.close(model.settings) {
+        case .hideToMenuBar:  // the Donut keeps working, the Dock icon goes, nothing else runs
             sender.orderOut(nil)
             isOpen = false
             onChange()
-        } else {
-            NSApp.terminate(nil)
+        case .quit:
+            NSApp.terminate(nil)  // `applicationWillTerminate` stops every child process
         }
         return false
     }

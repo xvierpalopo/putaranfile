@@ -51,7 +51,7 @@ private func kompres(_ path: String, _ l: CompressLevel) -> Job { Job(input: url
         #expect(mp3.contains("libmp3lame") && mp3.contains("96k") && mp3.last == plan(jm).files[0].path)
         #expect(wav.contains("aac") && wav.contains("256k") && wav.last?.hasSuffix("_compressed.m4a") == true)
         let p720 = args(Job(input: url("/x/a.mp4"), action: .convert("720p"), level: .seimbang, outputDir: url("/out")))
-        #expect(p720.contains("scale=-2:'min(720,ih)'") && p720.last?.hasSuffix("a_720p.mp4") == true, "never upscales")
+        #expect(p720.contains(VideoResolution.p720.scaleFilter!) && p720.last?.hasSuffix("a_720p.mp4") == true, "never upscales; short side, so a vertical video is not squeezed")
         #expect(ff("/x/a.mp4", .seimbang).contains("-progress") && ff("/x/a.mp4", .seimbang).contains("pipe:2"))
     }
 

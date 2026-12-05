@@ -73,6 +73,8 @@ public enum CompressLevel: String, CaseIterable, Codable, Sendable {
     public var quality: Int { switch self { case .ringan: 85; case .seimbang: 70; case .kuat: 50 } }
     /// H.264 constant rate factor (higher = smaller).
     public var videoCRF: Int { switch self { case .ringan: 20; case .seimbang: 26; case .kuat: 32 } }
+    /// VP9 constant quality (its scale runs higher than x264's for the same look): used when a video becomes WebM at a chosen size.
+    public var vp9CRF: Int { switch self { case .ringan: 28; case .seimbang: 33; case .kuat: 38 } }
     public var audioBitrate: String { switch self { case .ringan: "256k"; case .seimbang: "160k"; case .kuat: "96k" } }
     /// PNG palette size; nil = lossless re-encode (the only level that never changes a pixel).
     public var pngColors: Int? { switch self { case .ringan: nil; case .seimbang: 256; case .kuat: 64 } }

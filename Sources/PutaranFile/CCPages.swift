@@ -29,22 +29,48 @@ struct GeneralPage: View {
                 OutputFolderPicker(model: model)
                 Divider()
                 Text("Tingkat kompresi").font(.system(size: 12))
-                Picker("", selection: $model.settings.compress) { ForEach(CompressLevel.allCases, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.segmented).labelsHidden()
+                CCChoice(options: CompressLevel.allCases, selection: model.settings.compress, title: \.title, pick: { model.settings.compress = $0 }, minWidth: 110)
                 CCNote(model.settings.compress.hint)
                 Divider()
-                Text("Format video Remove BG").font(.system(size: 12))
-                Picker("", selection: $model.settings.video) { ForEach(VideoPreset.offered, id: \.self) { Text($0.shortTitle).tag($0) } }.pickerStyle(.segmented).labelsHidden()
-                CCNote(model.settings.video.hint)
-                Divider()
-                Text("Ketajaman potongan").font(.system(size: 12))
-                Picker("", selection: $model.settings.edge) { ForEach(EdgeMode.allCases, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.segmented).labelsHidden()
+                Text("Ketajaman potongan (Remove BG)").font(.system(size: 12))
+                CCChoice(options: EdgeMode.allCases, selection: model.settings.edge, title: \.title, pick: { model.settings.edge = $0 }, minWidth: 110)
                 CCNote(model.settings.edge.hint)
             }
+            CCCard(title: "Video") { VideoSettings(model: model) }
             CCCard(title: "Finder") { QuickActionButton(model: model) }
         }
         .onChange(of: active) { _, now in if now { model.syncLaunchAtLogin() } }
         .onAppear { model.syncLaunchAtLogin() }
     }
+}
+
+/// Ukuran video (Kompres and the video conversions) and the Remove BG video format: the two things that decide what a finished video looks like.
+struct VideoSettings: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        let r = model.settings.videoResolution
+        HStack(alignment: .firstTextBaseline) {
+            Text("Ukuran video").font(.system(size: 12))
+            Spacer()
+            Text(r.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(r == .asli ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
+        }
+        CCChoice(options: VideoResolution.allCases, selection: r, title: \.shortTitle, pick: { model.settings.videoResolution = $0 }, minWidth: 72)
+        CCNote(r.hint)
+        if r != .asli {
+            let l = r.outputSize(width: 1920, height: 1080), v = r.outputSize(width: 1080, height: 1920)
+            CCNote("Contoh: 1920×1080 → \(l.width)×\(l.height) · vertikal 1080×1920 → \(v.width)×\(v.height). Rasio tetap, tidak pernah diperbesar.")
+        }
+        Text(VideoSizeScope.text).font(.system(size: 11)).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
+        Divider()
+        Text("Format video Remove BG").font(.system(size: 12))
+        CCChoice(options: VideoPreset.offered, selection: model.settings.video, title: \.shortTitle, pick: { model.settings.video = $0 }, minWidth: 130)
+        CCNote(model.settings.video.hint)
+    }
+}
+
+enum VideoSizeScope {
+    static let text = "Berlaku untuk Kompres video dan konversi video ke MP4, MOV, MKV, dan WebM. GIF, audio, dan Remove BG Video tidak ikut: hasilnya tetap berukuran asli."
 }
 
 // MARK: Tampilan
@@ -58,7 +84,7 @@ struct ThemePage: View {
             VStack(alignment: .leading, spacing: 14) {
                 CCCard(title: "Mode tampilan") {
                     CCChoice(options: AppearanceMode.allCases, selection: s.appearance, title: \.title, pick: { model.settings.appearance = $0 }, minWidth: 90)
-                    CCNote("Berlaku untuk jendela, Popover, dan Donut.")
+                    CCNote("Berlaku untuk jendela, menu bar, dan Donut.")
                 }
                 CCCard(title: "Kejernihan kaca Donut") {
                     CCChoice(options: GlassClarity.allCases, selection: s.glassClarity, title: \.title, pick: { model.settings.glassClarity = $0 }, minWidth: 150)
@@ -106,23 +132,10 @@ struct EnginesPage: View {
             CCCard(title: "Perangkat dan akselerasi") {
                 Label(model.hardware.name, systemImage: "cpu").font(.system(size: 13, weight: .semibold))
                 ForEach(model.hardware.lines(mode: model.settings.device), id: \.self) { Text($0).font(.system(size: 11.5)).foregroundStyle(.secondary) }
-                Picker("", selection: $model.settings.device) { ForEach(DeviceMode.allCases, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.segmented).labelsHidden()
+                CCChoice(options: DeviceMode.allCases, selection: model.settings.device, title: \.title, pick: { model.settings.device = $0 }, minWidth: 160)
             }
-            CCCard(title: "Paket engine") { ProfileChoice(model: model) }
-            if !setup.status.ready || setup.isRunning {
-                SetupCard(setup: setup)
-            } else {
-                CCCard(title: "Status modul") {
-                    ForEach(setup.status.items) { i in
-                        HStack(spacing: 8) {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).frame(width: 16)
-                            Text(i.title).font(.system(size: 13))
-                            Spacer()
-                            Text(i.detail).font(.system(size: 11.5)).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-            }
+            CCCard(title: "Paket engine") { ProfileChoice(model: model, noteLines: 1) }
+            ModuleStatusCard(setup: setup)
             CCCard(title: "Penyimpanan") { StorageSection(model: model, heading: false) }
             about
         }

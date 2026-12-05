@@ -196,6 +196,8 @@ final class DonutController: NSObject {
     private var outsideClicks: Any?
     private var outsideMoves: Any?
     var settings = AppSettings()
+    /// Where Remove BG may be offered (the engine pack and what is installed). nil = what the pack alone permits. "Uji Donut" ignores it: it simulates everything.
+    var access: RemoveBGAccess?
     private(set) var state = DonutState()
     private let model = DonutModel()
     private let root: DonutRootView
@@ -236,13 +238,21 @@ final class DonutController: NSObject {
     /// False (and no Donut) when nothing in `urls` is something this app can act on.
     @discardableResult
     func show(at cursor: NSPoint, urls: [URL], mode: Mode = .drag) -> Bool {
-        let a = SlicePlanner.slices(side: .a, files: urls, settings: settings), b = SlicePlanner.slices(side: .b, files: urls, settings: settings)
+        // "Uji Donut" shows every Slice as a simulation and says so; a real Donut shows only what the pack and the installed engines can really do
+        let real = access ?? .tier(settings.profile), simulated = mode == .test
+        func plan(_ side: Side) -> [Slice] {
+            SlicePlanner.slices(side: side, files: urls, settings: settings, access: simulated ? .all : real).map { s in
+                guard simulated, case .removeBG(let m) = s.action, !real.allows(m) else { return s }
+                var s = s; s.detail = "Simulasi: paketmu belum memuat ini"; return s
+            }
+        }
+        let a = plan(.a), b = plan(.b)
         guard !a.isEmpty else { return false }
         self.urls = urls; holding = false; model.confirm = nil; self.mode = mode
         let n = urls.count
         let kinds = Set(urls.compactMap(MediaKind.of))
         let noun = Set(urls.compactMap(FileClass.of)).count == 1 ? (SlicePlanner.primaryClass(of: urls)?.noun ?? "file") : "file"
-        model.summary = "\(n) \(noun)"
+        model.summary = simulated ? (real == .all ? "Uji Donut" : "Uji Donut · simulasi lengkap") : "\(n) \(noun)"
         model.slicesA = a; model.slicesB = b
         let s = layout()
         var o = NSPoint(x: cursor.x - s / 2, y: cursor.y - s / 2)

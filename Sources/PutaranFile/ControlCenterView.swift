@@ -46,15 +46,26 @@ struct ControlCenterView: View {
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            sidebar
-            Divider()
-            stage
+        ZStack {
+            HStack(spacing: 0) {
+                sidebar
+                Divider()
+                stage
+            }
+            // only while a question is on screen: nothing at all in the tree otherwise (see PackChangeOverlay)
+            if let step = model.packStep { PackChangeOverlay(step: step, busy: model.packBusy, send: model.packEvent) }
         }
         .frame(minWidth: 940, minHeight: 600)
         .tint(model.settings.accent.color)
         .background(Color(nsColor: .windowBackgroundColor))
         .onAppear(perform: prebuild)
+        .onChange(of: model.homeReset) { _, _ in goHome() }
+    }
+
+    /// A window that comes back from the menu bar opens on Beranda, not wherever the last one was closed.
+    private func goHome() {
+        built.insert(.home)
+        if tab != .home { tab = .home }
     }
 
     private func select(_ t: CCTab) {
@@ -140,9 +151,13 @@ struct ControlCenterView: View {
     @ViewBuilder private var stage: some View {
         ZStack {
             PageStack(tab: tab, built: built, make: makePage)
-                .opacity(model.showQuickSetup ? 0 : 1).allowsHitTesting(!model.showQuickSetup)
+                .opacity(model.showQuickSetup ? 0 : 1).allowsHitTesting(!model.showQuickSetup && model.packStep == nil)
             if model.showQuickSetup {
                 QuickSetupView(model: model).frame(width: 400).padding(28).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay(alignment: .topTrailing) {  // never a trap: the sidebar works too, and this closes it for now (it is offered again until it is completed)
+                        Button { model.showQuickSetup = false } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 18)).foregroundStyle(.secondary) }
+                            .buttonStyle(.plain).padding(18).help("Tutup untuk sementara").accessibilityLabel("Tutup pengaturan awal")
+                    }
             }
         }
     }

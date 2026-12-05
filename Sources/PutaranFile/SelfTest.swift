@@ -89,16 +89,34 @@ enum SelfTest {
             w.orderFrontRegardless()
             await wait(0.3)
             for (tag, urls, flip, hv) in cases {
-                d.settings = AppSettings()
+                d.settings = AppSettings(); d.access = .all
                 guard d.show(at: centre, urls: urls) else { check(false, "Donut for \(tag)"); continue }
                 if flip { d.flip() }
-                if let hv { let n = SlicePlanner.slices(side: flip ? .b : .a, files: urls, settings: AppSettings()).count; _ = d.pointer(hover(hv, of: n)) }
+                if let hv { let n = SlicePlanner.slices(side: flip ? .b : .a, files: urls, settings: AppSettings(), access: .all).count; _ = d.pointer(hover(hv, of: n)) }
                 await wait(1.2)
                 snap(d, to: out.appendingPathComponent("donut_\(name)_\(tag).png"))
                 d.hide(); await wait(0.8)
             }
             w.orderOut(nil)
         }
+        // Remove BG follows the engine pack: the same video and the same photo under each pack, on the light and the dark backdrop
+        for (name, dark) in [("light", false), ("dark", true)] {
+            NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            let w = NSWindow(contentRect: NSRect(x: screen.midX - 300, y: screen.midY - 220, width: 600, height: 440), styleMask: .borderless, backing: .buffered, defer: false)
+            w.level = .floating; w.isReleasedWhenClosed = false; w.contentView = NSHostingView(rootView: Backdrop(dark: dark)); w.orderFrontRegardless()
+            await wait(0.3)
+            for tier in StorageProfile.allCases {
+                for (kind, file) in [("video", "a.mov"), ("photo", "a.jpg")] {
+                    d.settings = AppSettings(profile: tier); d.access = .tier(tier)
+                    guard d.show(at: centre, urls: [URL(fileURLWithPath: "/tmp/\(file)")]) else { check(false, "Donut for \(kind) @ \(tier.rawValue)"); continue }
+                    await wait(1.0)
+                    snap(d, to: out.appendingPathComponent("donut_\(name)_pack-\(tier.rawValue)_\(kind).png"))
+                    d.hide(); await wait(0.7)
+                }
+            }
+            w.orderOut(nil)
+        }
+        d.access = nil
         // size and clarity on the real panel: its frame follows the size setting, and the pointer maps back into the 320-point ring space
         var firm = AppSettings(); firm.glassClarity = .seimbang
         var big = AppSettings(); big.donutSize = .besar
@@ -179,12 +197,38 @@ enum SelfTest {
             w.orderOut(nil)
         }
         await controlCenterShots(out, model: model, jobs: jobs)
+        await flowShots(out, jobs: jobs)
+        await pageStackHitTest()
         jobs.cancelAll()
         await wait(1.5)
         check(jobs.jobs.isEmpty, "cancelAll leaves no jobs")
     }
 
     /// Own pixels of one window (never the screen behind it).
+    /// Regression: the pages of the Control Center are hosting views stacked in one view, the visible one under the hidden ones that were built after it.
+    /// A hidden hosting view still answered the hit test wherever its own SwiftUI tree had something clickable, so it swallowed the clicks of the page in
+    /// front (every switch, chip and button of the visible page stopped responding). Here the hidden page has a hit area over its whole surface.
+    static func pageStackHitTest() async {
+        let stack = PageStackView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        let make: (CCTab, PageFlag) -> AnyView = { t, _ in AnyView(Color.clear.contentShape(Rectangle()).onTapGesture {}.accessibilityLabel("page \(t.rawValue)")) }
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.borderless], backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false
+        w.contentView = stack
+        stack.update(tab: .home, built: [.home], make: make)
+        stack.update(tab: .home, built: [.home, .general, .engines], make: make)  // built later: above the visible one
+        stack.layoutSubtreeIfNeeded()
+        await wait(0.3)
+        func host(of v: NSView?) -> NSView? { var c = v; while let x = c { if x.superview === stack { return x }; c = x.superview }; return nil }
+        let hidden = stack.subviews.filter(\.isHidden).count
+        let inside = NSPoint(x: 200, y: 150)  // in the superview's (here the content view's) coordinates
+        let hit = stack.hitTest(stack.convert(inside, to: stack.superview))
+        check(hidden == 2 && stack.subviews.count == 3, "page stack: three pages, two of them hidden and above the visible one")
+        check(host(of: hit).map { !$0.isHidden } ?? false, "page stack: a click lands on the visible page, not on a hidden page above it")
+        stack.update(tab: .engines, built: [.home, .general, .engines], make: make)
+        let hit2 = stack.hitTest(stack.convert(inside, to: stack.superview))
+        check(host(of: hit2).map { !$0.isHidden } ?? false, "page stack: after a tab change the new page takes the clicks")
+    }
+
     static func shot(_ w: NSWindow, to url: URL, _ what: String) {
         guard let img = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(w.windowNumber), [.bestResolution, .boundsIgnoreFraming]) else { check(false, "snapshot \(what)"); return }
         check((try? NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:])?.write(to: url)) != nil, "snapshot \(url.path) \(img.width)x\(img.height)")
@@ -270,6 +314,39 @@ enum SelfTest {
             check(used < 0.04, String(format: "idle Control Center: %.1f ms CPU over 4 s (%.2f%%)", used * 1000, used / 4 * 100))
             w.orderOut(nil)
         }
+    }
+
+    /// The v0.4.0 screens: the compact setup banner, the video size card, the engine pack with its two-step question, light and dark. A model of its own that
+    /// never writes the user's defaults, over an empty runtime so the banner has something to say.
+    static func flowShots(_ out: URL, jobs: JobCenter) async {
+        let empty = FileManager.default.temporaryDirectory.appendingPathComponent("pf-shots-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: empty) }
+        let m = AppModel(jobs: jobs, settings: AppSettings(), engine: EngineSetup(runner: SetupRunner(env: ["PUTARANFILE_HOME": empty.path]), profile: .full))
+        m.persistsSettings = false
+        m.showQuickSetup = false
+        m.settings.profile = .full; m.settings.videoResolution = .p480
+        check(!m.engine.status.ready && m.engine.status.canPrepare == false || !m.engine.status.ready, "empty runtime: the banner has something to say")
+        guard case .ask(let first) = PackChange.start(current: .full, target: .photo, disk: PackChange.Disk(video: 1_170_000_000, photo: 0)),
+              case .ask(let both) = PackChange.start(current: .full, target: .core, disk: PackChange.Disk(video: 1_170_000_000, photo: 1_100_000_000)) else { check(false, "pack plans"); return }
+        let second = PackChange.reduce(both, .askDelete).next
+        check(second != nil, "Hapus File AI… leads to the second question")
+        let shots: [(String, CCTab, PackChange.Step?)] = [("home-banner", .home, nil), ("general-size", .general, nil), ("engines", .engines, nil),
+                                                        ("dialog1", .engines, first), ("dialog2", .engines, second)]
+        for dark in [false, true] {
+            for (name, tab, step) in shots {
+                m.packStep = step
+                let host = NSHostingView(rootView: ControlCenterView(model: m, jobs: jobs, tab: tab))
+                let w = NSWindow(contentRect: NSRect(x: 60, y: 40, width: 1020, height: name == "general-size" ? 1180 : 760), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+                w.titlebarAppearsTransparent = true; w.titleVisibility = .hidden; w.isReleasedWhenClosed = false
+                w.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); w.contentView = host; w.level = .floating
+                w.orderFrontRegardless()
+                await wait(0.8)
+                shot(w, to: out.appendingPathComponent("flow_\(name)_\(dark ? "dark" : "light").png"), "flow \(name)")
+                w.orderOut(nil)
+            }
+        }
+        m.packStep = nil
     }
 
     static func snap(_ d: DonutController, to url: URL) {

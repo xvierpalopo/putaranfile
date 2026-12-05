@@ -12,6 +12,7 @@ public struct AppSettings: Equatable, Sendable {
     public var hasCompletedOnboarding = false  // First-Run Quick Setup was saved (or skipped) once
     public var profile = StorageProfile.photo  // what Siapkan Engine installs
     public var device = DeviceMode.auto  // `--device` of smart-rembg
+    public var videoResolution = VideoResolution.asli  // v0.4.0: the size Kompres and video conversions aim for; Asli = untouched, as in v0.4.0
 
     // startup and window
     public var launchAtLogin = false
@@ -54,6 +55,7 @@ public struct AppSettings: Equatable, Sendable {
         static let dragOn = "dragTriggerEnabled", modifier = "dragModifier", flip = "flipKey", scroll = "scrollToFlipEnabled"
         static let button = "dragButton", holdOn = "holdToOpenEnabled", holdMs = "holdToOpenMs", distance = "dragDistance"
         static let shortcutOn = "globalShortcutEnabled", shortcut = "globalShortcut", startSide = "startSide", schema = "settingsSchema"
+        static let videoRes = "videoResolution"
         static let size = "donutSize", clarity = "glassClarity", accent = "accentColor", appearance = "appearance", layout = "donutLayout" }
 
     /// Bumped when a stored value changes meaning. 1 (or absent) = v0.3.0 and the first v0.4.0 dev builds, 2 = purple default accent and the gesture keys.
@@ -82,6 +84,7 @@ public struct AppSettings: Equatable, Sendable {
         s.startSide = d.string(forKey: Key.startSide).flatMap(Side.init(key:)) ?? .a
         s.donutSize = pick(Key.size, .normal); s.glassClarity = pick(Key.clarity, .bening)
         s.accent = pick(Key.accent, .ungu); s.appearance = pick(Key.appearance, .sistem)
+        s.videoResolution = pick(Key.videoRes, .asli)  // a missing or unknown spelling is "Asli": the upgrade never changes a video's size
         // The first v0.4.0 builds wrote "navy" for everybody, because navy was the default and `save` writes every key. That was never a choice, so it
         // moves to the new default; a navy picked after this migration is written together with the schema and stays.
         if (d.object(forKey: Key.schema) as? Int ?? 1) < Self.schema, s.accent == .navy { s.accent = .ungu }
@@ -98,6 +101,7 @@ public struct AppSettings: Equatable, Sendable {
         d.set(hasCompletedOnboarding, forKey: Key.onboarded)
         d.set(profile.rawValue, forKey: Key.profile)
         d.set(device.rawValue, forKey: Key.device)
+        d.set(videoResolution.rawValue, forKey: Key.videoRes)
         d.set(launchAtLogin, forKey: Key.login); d.set(openWindowOnManualLaunch, forKey: Key.openWindow)
         d.set(showInDock, forKey: Key.dock); d.set(closeWindowToTray, forKey: Key.closeToTray)
         d.set(dragTriggerEnabled, forKey: Key.dragOn); d.set(dragModifier.rawValue, forKey: Key.modifier)

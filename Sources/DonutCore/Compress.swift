@@ -5,7 +5,7 @@ public enum Engine: Sendable { case rembg, filee, ffmpeg, zip }
 
 public struct ToolMissing: Error, CustomStringConvertible, Sendable {
     public let name: String
-    public var description: String { "\(name) belum terpasang. Buka ikon ⊚ di menu bar, lalu tekan Siapkan Engine (atau pasang lewat Terminal bila itu ffmpeg)." }
+    public var description: String { "\(name) belum terpasang. Buka ikon ⊚ di menu bar lalu tekan Siapkan Engine (FFmpeg dipasang lewat Terminal)." }
 }
 
 extension Job {
@@ -14,7 +14,7 @@ extension Job {
         case .removeBG: .rembg
         case .merge: .filee
         case .zip: .zip
-        case .convert(let f): FormatCatalog.ffmpegOnly.contains(f) ? .ffmpeg : .filee
+        case .convert(let f): FormatCatalog.ffmpegOnly.contains(f) || Compress.resizes(self) ? .ffmpeg : .filee
         case .compress: Compress.usesFFmpeg(input) ? .ffmpeg : .filee
         }
     }
@@ -38,17 +38,34 @@ public enum Compress {
 
     public static func usesFFmpeg(_ url: URL) -> Bool { !fileeExts.contains(url.pathExtension.lowercased()) }
 
+    /// Video targets that ffmpeg makes itself when a size is chosen (`filee` has no size option). GIF, audio and Remove BG keep their own engines.
+    public static let sizedTargets: Set<String> = ["mp4", "mov", "mkv", "webm"]
+
+    /// Does this Job change a video's size? Kompres of a video, and a video turned into MP4, MOV, MKV or WebM, with a size other than Asli.
+    /// (The fixed "720p" target is not asked here: it always means 720p.)
+    public static func resizes(_ job: Job) -> Bool {
+        guard job.resolution != .asli, FileClass.of(job.input) == .video else { return false }
+        switch job.action {
+        case .compress: return true
+        case .convert(let f): return sizedTargets.contains(f)
+        default: return false
+        }
+    }
+
     /// Name of the file the Job produces: exact for ffmpeg and zip, `filee`'s own choice (a guess here) otherwise.
     static func outputName(_ job: Job) -> String {
         let url = job.input, name = url.deletingPathExtension().lastPathComponent, ext = url.pathExtension.lowercased()
         switch job.action {
         case .removeBG: return name
-        case .convert(let f): return f == "720p" ? name + "_720p.mp4" : f == "folder" ? name : name + "." + f
+        case .convert(let f):
+            if f == "720p" { return name + "_720p.mp4" }
+            if f == "folder" { return name }
+            return name + (resizes(job) ? "_" + job.resolution.rawValue : "") + "." + f
         case .merge: return name + "_merged.pdf"
         case .zip: return job.inputs.count > 1 ? "Arsip.zip" : (isDirectory(url) ? url.lastPathComponent : name) + ".zip"
         case .compress:
             switch FileClass.of(url) {
-            case .video: return name + "_compressed.mp4"
+            case .video: return name + "_compressed" + (resizes(job) ? "_" + job.resolution.rawValue : "") + ".mp4"
             case .audio: return name + "_compressed." + (ext == "mp3" ? "mp3" : "m4a")
             default: return name + "_compressed." + ext
             }
@@ -71,19 +88,17 @@ public enum Compress {
         }
     }
 
-    /// ffmpeg arguments for PNG / video / audio compress and for 720p. `-progress pipe:2` puts machine-readable progress on
-    /// stderr next to the banner that carries the duration (see `FFmpegProgress`).
+    /// ffmpeg arguments for PNG / video / audio compress, for the video conversions that pick a size, and for 720p. `-progress pipe:2` puts
+    /// machine-readable progress on stderr next to the banner that carries the duration (see `FFmpegProgress`).
     static func ffmpegArguments(_ job: Job, output: URL) -> [String] {
         let l = job.level
         var a = ["-hide_banner", "-nostdin", "-nostats", "-y", "-progress", "pipe:2", "-i", job.input.path]
-        if case .convert = job.action {  // 720p: never upscale; audio untouched
-            a += ["-map", "0:v:0", "-map", "0:a?", "-vf", "scale=-2:'min(720,ih)'", "-c:v", "libx264", "-crf", String(l.videoCRF),
-                  "-preset", "fast", "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart"]
+        if case .convert(let f) = job.action {
+            // "720p" is its own target and always 720p; MP4/MOV/MKV/WebM follow the size from Pengaturan (Asli never gets here: that is `filee`)
+            a += videoArguments(size: f == "720p" ? .p720 : job.resolution, container: f == "720p" ? "mp4" : f, level: l)
         } else {
             switch FileClass.of(job.input) {
-            case .video:  // H.264 in MP4, audio copied as is
-                a += ["-map", "0:v:0", "-map", "0:a?", "-c:v", "libx264", "-crf", String(l.videoCRF), "-preset", "fast",
-                      "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart"]
+            case .video: a += videoArguments(size: job.resolution, container: "mp4", level: l)  // H.264 in MP4
             case .audio:
                 a += ["-vn", "-c:a", output.pathExtension == "mp3" ? "libmp3lame" : "aac", "-b:a", l.audioBitrate]
             default:  // PNG: Ringan re-encodes without losing a pixel; the others reduce the palette (transparency is kept)
@@ -93,6 +108,24 @@ public enum Compress {
             }
         }
         return a + [output.path]
+    }
+
+    /// First video stream and the audio if there is one; the size filter (if any); the encoder of the container; the audio rule:
+    /// copied as it is, except for WebM (Opus is the only audio it takes) and from 240p down (a small bitrate, so the file really gets small).
+    static func videoArguments(size: VideoResolution, container: String, level l: CompressLevel) -> [String] {
+        var a = ["-map", "0:v:0", "-map", "0:a?"]
+        if let f = size.scaleFilter { a += ["-vf", f] }
+        if container == "webm" {
+            a += ["-c:v", "libvpx-vp9", "-crf", String(l.vp9CRF), "-b:v", "0", "-row-mt", "1", "-deadline", "good", "-cpu-used", "4", "-pix_fmt", "yuv420p"]
+        } else {
+            a += ["-c:v", "libx264", "-crf", String(l.videoCRF), "-preset", "fast", "-pix_fmt", "yuv420p"]
+        }
+        let opus = container == "webm"
+        if let rate = size.audioBitrate { a += ["-c:a", opus ? "libopus" : "aac", "-b:a", rate, "-ac", "2"] }
+        else if opus { a += ["-c:a", "libopus", "-b:a", "128k"] }
+        else { a += ["-c:a", "copy"] }
+        if container == "mp4" || container == "mov" { a += ["-movflags", "+faststart"] }  // other containers do not know the option
+        return a
     }
 
     /// Kompres must never hand back something bigger than what you gave it.

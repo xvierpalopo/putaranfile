@@ -142,8 +142,9 @@ public enum SlicePlanner {
     /// Both faces for a drag of `files`. Side A: the pinned actions (Remove BG, Kompres, Merge), then the conversions you use most.
     /// Side B: the other formats. Several kinds of file, or a folder, get what applies to all of them: Remove BG for the
     /// photos and videos in it, and one ZIP. Both empty = nothing this app can do with these files, so no Donut.
-    public static func slices(side: Side, files: [URL], settings: AppSettings) -> [Slice] {
-        let raw = rawSlices(side: side, files: files, settings: settings)
+    /// `access`: where Remove BG may be offered (the chosen pack AND an installed engine, see `RemoveBGAccess`); nil = what the pack alone permits.
+    public static func slices(side: Side, files: [URL], settings: AppSettings, access: RemoveBGAccess? = nil) -> [Slice] {
+        let raw = rawSlices(side: side, files: files, settings: settings, access: access)
         // the user's order and switches only apply to a plain drag of one kind of file (a mixed pick offers what applies to all of it)
         let classes = Set(files.compactMap(FileClass.of))
         guard classes.count == 1, files.allSatisfy({ FileClass.of($0) != nil }), let cls = classes.first, !settings.layout.isDefault else { return raw }
@@ -151,7 +152,8 @@ public enum SlicePlanner {
     }
 
     /// The default faces, before the user's `DonutLayout`. `allTargets`: the Donut editor lists every target, even the one the sample file already is.
-    public static func rawSlices(side: Side, files: [URL], settings: AppSettings, allTargets: Bool = false) -> [Slice] {
+    public static func rawSlices(side: Side, files: [URL], settings: AppSettings, allTargets: Bool = false, access: RemoveBGAccess? = nil) -> [Slice] {
+        let access = access ?? .tier(settings.profile)
         let classes = Set(files.compactMap(FileClass.of)), kinds = Set(files.compactMap(MediaKind.of))
         let single = classes.count == 1 && files.allSatisfy { FileClass.of($0) != nil }
 
@@ -163,7 +165,7 @@ public enum SlicePlanner {
         func pinned(_ id: String, _ title: String, _ symbol: String, _ a: Action, _ detail: String? = nil) -> Slice {
             Slice(id: id, title: title, symbol: symbol, action: a, preset: settings.video, enabled: true, detail: detail)
         }
-        var pins = [Media.photo, .video].filter(kinds.contains).map(bg)
+        var pins = [Media.photo, .video].filter(kinds.contains).filter(access.allows).map(bg)  // a pack without that engine shows no Remove BG for that kind
 
         guard single, let cls = primaryClass(of: files) else {
             let multi = files.count > 1 || files.contains(where: Compress.isDirectory)
@@ -172,14 +174,18 @@ public enum SlicePlanner {
         }
         if side == .a {
             if files.contains(where: Compress.supports) {
-                pins.append(pinned("compress", "Kompres", "arrow.down.right.and.arrow.up.left", .compress, "Tingkat: \(settings.compress.title)"))
+                // a video also says the size it will end up at (Pengaturan > Umum), so a 144p setting is never a surprise
+                let size = cls == .video && settings.videoResolution != .asli ? " · \(settings.videoResolution.shortTitle)" : ""
+                pins.append(pinned("compress", "Kompres", "arrow.down.right.and.arrow.up.left", .compress, "Tingkat: \(settings.compress.title)\(size)"))
             }
             if cls == .pdf && files.count > 1 { pins.append(pinned("merge", "Merge", "rectangle.stack", .merge, "Gabung \(files.count) PDF jadi satu")) }
         }
         let first = files.first { FileClass.of($0) == cls }!
         let t = FormatCatalog.targets(for: cls, ext: allTargets ? "" : FileClass.format(of: first), usage: settings.usage)
         func conv(_ f: String) -> Slice {
-            Slice(id: "convert-\(f)", title: FormatCatalog.title(f), symbol: symbol(for: f, in: cls), action: .convert(f), preset: settings.video, enabled: true)
+            let sized = cls == .video && settings.videoResolution != .asli && Compress.sizedTargets.contains(f)
+            return Slice(id: "convert-\(f)", title: FormatCatalog.title(f), symbol: symbol(for: f, in: cls), action: .convert(f), preset: settings.video, enabled: true,
+                         detail: sized ? "Ukuran: \(settings.videoResolution.shortTitle)" : nil)
         }
         return side == .a ? pins + t.a.map(conv) : t.b.map(conv)
     }

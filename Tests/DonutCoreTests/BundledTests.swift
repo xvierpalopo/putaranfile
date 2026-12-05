@@ -79,7 +79,7 @@ func fakeBundled(_ b: URL, torch: Bool, manifest: [String: Data] = [:]) throws {
         }
         let full = Setup.status(env: env, profile: .full)
         #expect(!full.ready && !full.ok(.engine) && !full.ok(.models) && full.ok(.filee) && full.ok(.python) && full.canPrepare)
-        #expect(full.items.first { $0.part == .engine }?.detail.contains("Modul Video") == true)
+        #expect(full.items.first { $0.part == .engine }?.detail.contains("AI Hapus Latar Video") == true)
         #expect(Setup.installedProfile(env: env) == .photo)
     }
 
@@ -88,7 +88,7 @@ func fakeBundled(_ b: URL, torch: Bool, manifest: [String: Data] = [:]) throws {
         let env = ["PUTARANFILE_HOME": d.appendingPathComponent("home").path, "PUTARANFILE_BUNDLED": d.appendingPathComponent("app").path]
         try fakeBundled(d.appendingPathComponent("app"), torch: true)
         let st = Setup.status(env: env, profile: .full)
-        #expect(st.ready && !st.canPrepare && st.items.allSatisfy(\.bundled) && st.items.allSatisfy { $0.detail == "Siap Pakai (Bundled)" })
+        #expect(st.ready && !st.canPrepare && st.items.allSatisfy(\.bundled) && st.items.allSatisfy { $0.detail == "Sudah termasuk di app" })
         #expect(Setup.installedProfile(env: env) == .full)
         #expect(!FileManager.default.fileExists(atPath: d.appendingPathComponent("home").path))  // reading the status wrote nothing
     }
@@ -130,7 +130,7 @@ func fakeBundled(_ b: URL, torch: Bool, manifest: [String: Data] = [:]) throws {
         let d = try tmp("dup"); defer { try? FileManager.default.removeItem(at: d) }
         let env = try upgradedMac(d)
         let found = Storage.duplicates(env: env)
-        #expect(Set(found.map(\.title)) == ["Model BiRefNet", "Konverter filee", "Mesin Python v0.2.0 (venv)"])
+        #expect(Set(found.map(\.title)) == ["AI Hapus Latar Foto (BiRefNet)", "Konverter file (filee)", "AI Hapus Latar versi lama (venv v0.2.0)"])
         #expect(found.allSatisfy { $0.bytes > 0 })
         try Storage.removeDuplicates(found, env: env)
         let home = d.appendingPathComponent("home"), fm = FileManager.default
@@ -143,24 +143,24 @@ func fakeBundled(_ b: URL, torch: Bool, manifest: [String: Data] = [:]) throws {
     @Test func aDifferentFileWithTheSameNameIsNotADuplicate() throws {
         let d = try tmp("dup2"); defer { try? FileManager.default.removeItem(at: d) }
         let env = try upgradedMac(d, sameModel: false)
-        #expect(!Storage.duplicates(env: env).contains { $0.title == "Model BiRefNet" })
+        #expect(!Storage.duplicates(env: env).contains { $0.title == "AI Hapus Latar Foto (BiRefNet)" })
     }
 
     @Test func aVenvWithPyTorchSurvivesWhileThePackageHasNoVideoModule() throws {
         let d = try tmp("dup3"); defer { try? FileManager.default.removeItem(at: d) }
         let keep = try upgradedMac(d, bundledTorch: false, venvTorch: true)
-        #expect(!Storage.duplicates(env: keep).contains { $0.title.hasPrefix("Mesin Python") })
+        #expect(!Storage.duplicates(env: keep).contains { $0.title.hasPrefix("AI Hapus Latar versi lama") })
         #expect(Runtime.engine(markers: Setup.engineMarkers(.full), env: keep)?.bundled == false)  // and it is what video would run on
         let d2 = try tmp("dup4"); defer { try? FileManager.default.removeItem(at: d2) }
         let covered = try upgradedMac(d2, bundledTorch: true, venvTorch: true)  // the Full package covers it
-        #expect(Storage.duplicates(env: covered).contains { $0.title.hasPrefix("Mesin Python") })
+        #expect(Storage.duplicates(env: covered).contains { $0.title.hasPrefix("AI Hapus Latar versi lama") })
     }
 
     @Test func aDifferentFileeReleaseIsNotADuplicate() throws {
         let d = try tmp("dup6"); defer { try? FileManager.default.removeItem(at: d) }
         let env = try upgradedMac(d)
         try Data("another release".utf8).write(to: d.appendingPathComponent("home/filee/Filee.app/Contents/MacOS/Filee.dll"))  // one more file than the package's
-        #expect(!Storage.duplicates(env: env).contains { $0.title == "Konverter filee" })
+        #expect(!Storage.duplicates(env: env).contains { $0.title == "Konverter file (filee)" })
     }
 
     @Test func withoutABundledRuntimeThereIsNothingToDeduplicate() throws {

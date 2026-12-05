@@ -198,7 +198,7 @@ public enum DonutCategory: String, CaseIterable, Codable, Sendable {
     /// This is what the Donut editor lists; the user's order and switches are applied on top by `DonutLayout`.
     public func editorSlices(side: Side, settings: AppSettings) -> [Slice] {
         var s = settings; s.usage = FormatUsage(); s.layout = DonutLayout()
-        return SlicePlanner.rawSlices(side: side, files: sampleFiles, settings: s, allTargets: true)
+        return SlicePlanner.rawSlices(side: side, files: sampleFiles, settings: s, allTargets: true, access: .all)  // the editor lists every Slice; which ones show is the pack's business
     }
 }
 

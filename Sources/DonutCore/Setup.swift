@@ -3,7 +3,17 @@ import Foundation
 
 /// First-Run Setup: what a Mac needs before the app can do everything, and the one-button installer for the parts the app may
 /// download (`filee`, the Python engine, the AI models). `ffmpeg` and Python 3.12 belong to the user: we show the command.
-public enum EnginePart: String, CaseIterable, Sendable { case filee, ffmpeg, python, engine, models }
+public enum EnginePart: String, CaseIterable, Sendable {
+    case filee, ffmpeg, python, engine, models
+
+    /// The name of the part in `Setup.status` and in the command line tool. The screens list `EngineRow`s instead (by what each does, not by what it is made of).
+    public var title: String {
+        switch self {
+        case .filee: "Konverter file (filee)"; case .ffmpeg: "FFmpeg (video & audio)"; case .python: "Python 3.12 (runtime AI)"
+        case .engine: "AI Hapus Latar (program)"; case .models: "AI Hapus Latar (model)"
+        }
+    }
+}
 
 public struct EngineItem: Identifiable, Equatable, Sendable {
     public let part: EnginePart
@@ -11,7 +21,7 @@ public struct EngineItem: Identifiable, Equatable, Sendable {
     public let title: String
     public let detail: String
     public let fix: String?  // a Terminal command to copy; only for ffmpeg and Python
-    public let bundled: Bool  // ready because the app package carries it ("Siap Pakai (Bundled)"), nothing to download
+    public let bundled: Bool  // ready because the app package carries it ("Sudah termasuk di app"), nothing to download
     public var id: EnginePart { part }
 }
 
@@ -124,13 +134,16 @@ public enum Setup {
     /// What `profile` still has to download: nothing when the app package (or an earlier install) already covers it.
     public static func downloadBytes(profile: StorageProfile, env: Runtime.Env = Runtime.processEnv) -> Int64 {
         let st = status(env: env, profile: profile)
-        var n: Int64 = st.ok(.filee) ? 0 : 143_000_000
-        if profile.needsPython {
-            // measured: the Video module on top of the app package's Python is 419 MiB (video-site) + 145 MB (MatAnyone); a full install into a venv is 1,4 GB
-            if !st.ok(.engine) { n += profile == .full ? (Runtime.bundled(env: env) != nil ? 440_000_000 : 1_350_000_000) : 400_000_000 }
-            n += models(for: profile).filter { modelDir(for: $0.path, env: env) == nil }.reduce(0) { $0 + $1.bytes }
-        }
-        return n
+        return (st.ok(.filee) ? 0 : 143_000_000) + aiDownloadBytes(profile: profile, status: st, env: env)
+    }
+
+    /// The AI part of `downloadBytes`: the program (Python packages, PyTorch for video) and the models; nothing for `core`.
+    static func aiDownloadBytes(profile: StorageProfile, status st: EngineStatus, env: Runtime.Env) -> Int64 {
+        guard profile.needsPython else { return 0 }
+        var n: Int64 = 0
+        // measured: the Video module on top of the app package's Python is 419 MiB (video-site) + 145 MB (MatAnyone); a full install into a venv is 1,4 GB
+        if !st.ok(.engine) { n += profile == .full ? (Runtime.bundled(env: env) != nil ? 440_000_000 : 1_350_000_000) : 400_000_000 }
+        return n + models(for: profile).filter { modelDir(for: $0.path, env: env) == nil }.reduce(0) { $0 + $1.bytes }
     }
 
     public static func status(env: Runtime.Env = Runtime.processEnv, profile: StorageProfile = .full) -> EngineStatus {
@@ -142,19 +155,19 @@ public enum Setup {
         let missingSystem = [ffmpeg == nil ? "ffmpeg" : nil, python == nil ? "python@3.12" : nil].compactMap { $0 }
         let how = missingSystem.isEmpty ? nil : Runtime.installCommand(missing: missingSystem, hasBrew: Runtime.hasBrew())
         func item(_ p: EnginePart, _ ok: Bool, _ title: String, _ yes: String, _ no: String, fix: String? = nil, bundled: Bool = false) -> EngineItem {
-            EngineItem(part: p, ok: ok, title: title, detail: ok ? (bundled ? "Siap Pakai (Bundled)" : yes) : no, fix: ok ? nil : fix, bundled: ok && bundled)
+            EngineItem(part: p, ok: ok, title: title, detail: ok ? (bundled ? "Sudah termasuk di app" : yes) : no, fix: ok ? nil : fix, bundled: ok && bundled)
         }
         let full = profile == .full, eng = engineState(profile: profile, env: env), mod = modelsState(profile: profile, env: env)
         var items = [
-            item(.filee, filee != nil, "Konverter filee", "Terpasang", "Belum ada · unduh ±143 MB, diperiksa SHA256", bundled: inApp(filee)),
-            item(.ffmpeg, ffmpeg != nil, "ffmpeg", ffmpeg?.deletingLastPathComponent().path ?? "", "Untuk video, audio, dan Kompres. Pasang lewat Terminal:", fix: how, bundled: inApp(ffmpeg)),
+            item(.filee, filee != nil, EnginePart.filee.title, "Terpasang", "Belum terpasang · unduh ±143 MB", bundled: inApp(filee)),
+            item(.ffmpeg, ffmpeg != nil, EnginePart.ffmpeg.title, ffmpeg?.deletingLastPathComponent().path ?? "", "Untuk video, audio, dan Kompres. Pasang lewat Terminal:", fix: how, bundled: inApp(ffmpeg)),
         ]
         if profile.needsPython {
             let video = appPython != nil && fm.isExecutableFile(atPath: appPython!)  // the app carries Python: only the Video module can be missing
             items += [
-                item(.python, python != nil, "Python 3.12", python?.deletingLastPathComponent().path ?? "", "Untuk mesin AI Remove BG. Pasang lewat Terminal:", fix: how, bundled: inApp(python)),
-                item(.engine, eng.ok, "Mesin AI", "Terpasang", video ? "Modul Video belum ada · 1 klik, unduh ±0,6 GB (PyTorch, MatAnyone)" : full ? "Belum ada · unduh ±1,4 GB library Python (PyTorch ikut)" : "Belum ada · unduh ±0,4 GB library Python", bundled: eng.bundled),
-                item(.models, mod.ok, "Model AI", full ? "BiRefNet dan MatAnyone" : "BiRefNet", full ? "Belum ada · unduh ±1,1 GB (BiRefNet, MatAnyone)" : "Belum ada · unduh ±1,0 GB (BiRefNet)", bundled: mod.bundled),
+                item(.python, python != nil, EnginePart.python.title, python?.deletingLastPathComponent().path ?? "", "Dipakai AI Hapus Latar. Pasang lewat Terminal:", fix: how, bundled: inApp(python)),
+                item(.engine, eng.ok, EnginePart.engine.title, "Terpasang", video ? "AI Hapus Latar Video belum terpasang · unduh ±0,6 GB (PyTorch, MatAnyone)" : full ? "Belum terpasang · unduh ±1,4 GB (termasuk PyTorch)" : "Belum terpasang · unduh ±0,4 GB", bundled: eng.bundled),
+                item(.models, mod.ok, EnginePart.models.title, full ? "BiRefNet dan MatAnyone" : "BiRefNet", full ? "Belum terpasang · unduh ±1,1 GB (BiRefNet, MatAnyone)" : "Belum terpasang · unduh ±1,0 GB (BiRefNet)", bundled: mod.bundled),
             ]
         }
         return EngineStatus(items: items)
@@ -196,7 +209,7 @@ public final class SetupRunner: @unchecked Sendable {
     public func syncScripts() throws {
         let fm = FileManager.default
         guard let src = source.scripts, fm.fileExists(atPath: src.appendingPathComponent("smart_rembg").path) else {
-            throw SetupError("Skrip mesin tidak ada di app ini. Bangun ulang dengan scripts/bundle.sh.")
+            throw SetupError("File AI tidak ikut terpasang di app ini. Unduh ulang app-nya (atau bangun ulang dengan scripts/bundle.sh).")
         }
         if (try? rembg.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true { return }
         try fm.createDirectory(at: rembg, withIntermediateDirectories: true)
@@ -236,37 +249,37 @@ public final class SetupRunner: @unchecked Sendable {
         func span(_ a: Double, _ b: Double, _ label: String) -> @Sendable (Double) -> Void { { report(a + (b - a) * min(max($0, 0), 1), label) } }
 
         report(0, "Memeriksa")
-        if !st.ok(.filee) { try await installFilee(span(0, 0.12, "Mengunduh filee")) }
+        if !st.ok(.filee) { try await installFilee(span(0, 0.12, "Mengunduh konverter file")) }
         if python, !st.ok(.engine) {
             if let py = appPython {
                 // the app package carries the photo engine: only the Video module (PyTorch, MatAnyone) is added, into app data
-                guard Runtime.engine(markers: Setup.engineMarkers(.photo), env: env)?.bundled == true else { throw SetupError("Paket mesin di app ini tidak lengkap. Unduh ulang app-nya.") }
-                report(0.13, "Mengunduh MatAnyone"); try await installMatAnyone()
-                try await installVideoModule(python: py, span(0.16, 0.60, "Memasang modul Video (PyTorch)"))
+                guard Runtime.engine(markers: Setup.engineMarkers(.photo), env: env)?.bundled == true else { throw SetupError("File AI di dalam app ini tidak lengkap. Unduh ulang app-nya.") }
+                report(0.13, "Mengunduh AI Video (MatAnyone)"); try await installMatAnyone()
+                try await installVideoModule(python: py, span(0.16, 0.60, "Memasang AI Video (PyTorch)"))
             } else {
                 guard let py = Runtime.python(env: env) else { throw SetupError("Python 3.12 belum ada. Pasang dulu (lihat perintah di atas).") }
-                report(0.12, "Menyiapkan skrip")
+                report(0.12, "Menyiapkan file AI")
                 try syncScripts()
-                if profile == .full { report(0.13, "Mengunduh MatAnyone"); try await installMatAnyone() }
+                if profile == .full { report(0.13, "Mengunduh AI Video (MatAnyone)"); try await installMatAnyone() }
                 let venv = rembg.appendingPathComponent(".venv")
                 if !fm.isExecutableFile(atPath: venv.appendingPathComponent("bin/python").path) {
-                    report(0.14, "Membuat venv Python")
-                    try check(try await exec(py.path, ["-P", "-m", "venv", venv.path]), "Membuat venv gagal")
+                    report(0.14, "Menyiapkan Python untuk AI")
+                    try check(try await exec(py.path, ["-P", "-m", "venv", venv.path]), "Gagal menyiapkan Python untuk AI")
                 }
-                try await pipInstall(venv: venv, profile: profile, span(0.16, 0.60, "Memasang library Python"))
+                try await pipInstall(venv: venv, profile: profile, span(0.16, 0.60, "Memasang AI Foto"))
             }
         }
         if python, !Setup.status(env: env, profile: profile).ok(.models) {
-            guard let launcher = Sidecar.locate(env: env), let engine = Runtime.engine(markers: Setup.engineMarkers(.photo), env: env) else { throw SetupError("Mesin AI belum siap, model belum bisa diunduh.") }
-            let p = span(0.60, 0.97, "Mengunduh model AI")
+            guard let launcher = Sidecar.locate(env: env), let engine = Runtime.engine(markers: Setup.engineMarkers(.photo), env: env) else { throw SetupError("AI Hapus Latar belum siap, jadi modelnya belum bisa diunduh.") }
+            let p = span(0.60, 0.97, "Mengunduh model AI Hapus Latar")
             try check(try await exec(launcher.path, ["setup", "--profile", profile.rawValue], engine: engine,
-                                     watch: (Runtime.home(env: env).appendingPathComponent("smart-rembg/models"), Setup.modelBytes(profile)), progress: p), "Mengunduh model gagal")
+                                     watch: (Runtime.home(env: env).appendingPathComponent("smart-rembg/models"), Setup.modelBytes(profile)), progress: p), "Gagal mengunduh model AI")
         }
         if python, Runtime.ffmpeg(env: env) != nil, Setup.status(env: env, profile: profile).ok(.engine), let launcher = Sidecar.locate(env: env) {
-            report(0.97, "Memeriksa mesin AI")
+            report(0.97, "Memeriksa AI Hapus Latar")
             let o = try await exec(launcher.path, ["doctor", "--profile", profile.rawValue], engine: Runtime.engine(markers: Setup.engineMarkers(profile), env: env))
             for line in o.stdout.split(separator: "\n") {
-                if case .doctor(let ok, let missing)? = JobEvent.decode(line: String(line)), !ok { throw SetupError("Pemeriksaan gagal: " + missing.joined(separator: ", ")) }
+                if case .doctor(let ok, let missing)? = JobEvent.decode(line: String(line)), !ok { throw SetupError("Pemeriksaan AI gagal: " + missing.joined(separator: ", ")) }
             }
         }
         try? fm.removeItem(at: downloads)
@@ -281,7 +294,7 @@ public final class SetupRunner: @unchecked Sendable {
         if Self.size(of: part) != source.fileeBytes {  // resumes a cancelled download (-C -)
             let o = try await exec("/usr/bin/curl", ["-fL", "-sS", "--retry", "3", "--retry-delay", "2", "--connect-timeout", "20", "-C", "-", "-o", part.path, source.fileeURL],
                                    watch: (part, source.fileeBytes), progress: progress)
-            try check(o, "Mengunduh filee gagal")
+            try check(o, "Gagal mengunduh konverter file")
         }
         guard try Self.sha256(of: part) == source.fileeSHA256 else {
             try? fm.removeItem(at: part)
@@ -290,7 +303,7 @@ public final class SetupRunner: @unchecked Sendable {
         try? fm.removeItem(at: stage)
         try fm.createDirectory(at: stage, withIntermediateDirectories: true)
         // the release also carries install.sh/uninstall.sh (system-wide installer): never extracted, never run
-        try check(try await exec("/usr/bin/tar", ["-xzf", part.path, "-C", stage.path, "--strip-components", "1", "--exclude", "*/install.sh", "--exclude", "*/uninstall.sh"]), "Mengekstrak filee gagal")
+        try check(try await exec("/usr/bin/tar", ["-xzf", part.path, "-C", stage.path, "--strip-components", "1", "--exclude", "*/install.sh", "--exclude", "*/uninstall.sh"]), "Gagal membuka konverter file")
         guard fm.isExecutableFile(atPath: stage.appendingPathComponent("Filee.app/Contents/MacOS/filee-cli").path) else { throw SetupError("filee: isi arsip tidak seperti yang diharapkan.") }
         let dest = home.appendingPathComponent("filee")
         if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
@@ -314,8 +327,8 @@ public final class SetupRunner: @unchecked Sendable {
         // one curl, one config file: every file of the pinned commit, written into the staging folder
         let config = Setup.matanyoneFiles.map { "url = \"\(source.matanyoneBase)/\($0)\"\noutput = \"\(stage.path)/\($0)\"" }.joined(separator: "\n")
         try config.write(to: cfg, atomically: true, encoding: .utf8)
-        try check(try await exec("/usr/bin/curl", ["-fL", "-sS", "--retry", "3", "--connect-timeout", "20", "--create-dirs", "-K", cfg.path]), "Mengunduh MatAnyone gagal")
-        guard Setup.matanyoneFiles.allSatisfy({ fm.fileExists(atPath: stage.appendingPathComponent($0).path) }) else { throw SetupError("MatAnyone: ada file yang tidak terunduh.") }
+        try check(try await exec("/usr/bin/curl", ["-fL", "-sS", "--retry", "3", "--connect-timeout", "20", "--create-dirs", "-K", cfg.path]), "Gagal mengunduh AI Video (MatAnyone)")
+        guard Setup.matanyoneFiles.allSatisfy({ fm.fileExists(atPath: stage.appendingPathComponent($0).path) }) else { throw SetupError("Ada file AI Video yang tidak terunduh. Coba lagi.") }
         try fm.createDirectory(at: vendor.deletingLastPathComponent(), withIntermediateDirectories: true)
         if fm.fileExists(atPath: vendor.path) { try fm.removeItem(at: vendor) }
         try fm.moveItem(at: stage, to: vendor)
@@ -342,8 +355,8 @@ public final class SetupRunner: @unchecked Sendable {
         }
         // the video lock plus the photo lock (already in the package) hold every dependency of MatAnyone and of PyTorch (compared against what pip resolves),
         // so nothing is resolved here: numpy and Pillow are not installed a second time and cannot shadow the package's pinned ones with another version
-        try check(try await pip(["--no-deps", "-r", lock.path]), "pip install gagal")
-        try check(try await pip(["--no-deps"] + Setup.torchPins), "pip install torch gagal")
+        try check(try await pip(["--no-deps", "-r", lock.path]), "Gagal memasang AI Video (pip)")
+        try check(try await pip(["--no-deps"] + Setup.torchPins), "Gagal memasang PyTorch (pip)")
         if fm.fileExists(atPath: site.path) { try fm.removeItem(at: site) }
         try fm.moveItem(at: part, to: site)
     }
@@ -364,7 +377,7 @@ public final class SetupRunner: @unchecked Sendable {
                                    else if line.hasPrefix("Downloading "), !line.contains(".metadata") { progress(0.10 + 0.80 * min(Double(seen.next("d")) / Double(total), 1)) }
                                    else if line.hasPrefix("Installing collected") { progress(0.93) }
                                }, progress: progress)
-        try check(o, "pip install gagal")
+        try check(o, "Gagal memasang AI Foto (pip)")
     }
 
     // MARK: plumbing
@@ -433,6 +446,8 @@ public final class EngineSetup: ObservableObject {
     }
 
     public var isRunning: Bool { task != nil }
+    /// What the status table shows: five rows by function (`Setup.rows`), for the chosen pack.
+    public var rows: [EngineRow] { Setup.rows(status: status, profile: profile, env: runner.env) }
 
     public func refresh(profile: StorageProfile? = nil) {
         if let profile { self.profile = profile }

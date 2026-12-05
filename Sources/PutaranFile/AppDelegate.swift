@@ -44,7 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         donut.onChoose = { [unowned self] slice, urls in model.choose(slice, urls) }
         trigger.settings = { [unowned self] in model.settings }
         trigger.isActive = { [unowned self] in donut.isVisible }
-        trigger.onBegin = { [unowned self] p, urls, selection in donut.settings = model.settings; donut.show(at: p, urls: urls, mode: selection ? .gesture : .drag) }
+        trigger.onBegin = { [unowned self] p, urls, selection in armDonut(); donut.show(at: p, urls: urls, mode: selection ? .gesture : .drag) }
         trigger.onEnd = { [unowned self] in donut.hide() }
         trigger.onMove = { [unowned self] p in donut.hover(atScreen: p) }
         trigger.onRelease = { [unowned self] p in donut.activate(atScreen: p) }
@@ -65,11 +65,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.syncLaunchAtLogin()
         // a silent start (Launch at Login, `--background`) is the menu bar icon and nothing else; so are the Quick Action's `open -g` start
         // with files and the self-test. Only a manual launch shows the Control Center.
-        let quiet = LaunchMode.isBackground(arguments: CommandLine.arguments, loginItem: Self.launchedAsLoginItem())
-            || !early.isEmpty || CommandLine.arguments.contains("--selftest")
-        let opens = LaunchMode.opensControlCenter(background: quiet, settings: model.settings)
-        Trace.log("launch background=\(quiet) controlCenter=\(opens)")
-        if opens { showControlCenter() }
+        let plan = LaunchMode.plan(arguments: CommandLine.arguments, loginItem: Self.launchedAsLoginItem(), filesAtLaunch: !early.isEmpty,
+                                   selfTest: CommandLine.arguments.contains("--selftest"), settings: model.settings)
+        Trace.log("launch background=\(plan.quiet) controlCenter=\(plan.showsWindow)")
+        if plan.showsWindow { showControlCenter() }
+        SingleInstance.listen { [weak self] in MainActor.assumeIsolated { self?.showControlCenter() } }
         onReady?()
         openFiles(early); early = []
     }
@@ -78,10 +78,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func showControlCenter() { controlCenter.show() }
 
-    /// Opening the app again (Spotlight, Finder, the Dock icon) while it runs in the background brings the window up.
+    /// Opening the app again (Spotlight, Applications, Finder, the Dock icon) while it runs in the background brings the Control Center to the front:
+    /// created if it was closed to the menu bar, un-minimized if it was minimized, focused if it was open behind other apps. Never a second process.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !controlCenter.isOpen { showControlCenter() }
-        return true
+        let action = LaunchMode.reopen(windowOpen: controlCenter.isOpen, minimized: controlCenter.isMiniaturized)
+        Trace.log("reopen \(action)")
+        showControlCenter()
+        return false
     }
 
     /// The Dock icon follows the window (or the user's choice). Menu bar only otherwise: no icon, never steals focus from Finder.
@@ -122,7 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             switch await FinderSelection.read() {
             case .success(let urls):
                 model.finderNote = nil
-                donut.settings = model.settings
+                armDonut()
                 if !donut.show(at: NSEvent.mouseLocation, urls: urls, mode: .pick) { model.finderNote = "Belum ada aksi untuk jenis file ini."; NSSound.beep() }
             case .failure(let f):
                 model.finderNote = f.message; NSSound.beep(); model.refreshFinderAccess()
@@ -133,9 +136,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// "Uji Donut": a sample photo's Donut at the pointer, to try hover, flip and the look without dragging anything. Choosing only shows what would run.
     private func showTestDonut() {
         if donut.isVisible { donut.hide(); return }
-        donut.settings = model.settings
+        armDonut()
         donut.show(at: NSEvent.mouseLocation, urls: DonutCategory.foto.sampleFiles, mode: .test)
     }
+
+    /// What the next Donut needs from Pengaturan: its look and gestures, and which Remove BG Slices the engine pack and the disk allow.
+    private func armDonut() { donut.settings = model.settings; donut.access = model.access }
 
     /// Started by the login item? macOS cannot pass arguments to `SMAppService.mainApp`, but the launch Apple Event says so.
     private static func launchedAsLoginItem() -> Bool {
@@ -167,7 +173,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func removeBG(_ files: [URL]) {
         let ok = files.filter { var d: ObjCBool = false; return FileManager.default.fileExists(atPath: $0.path, isDirectory: &d) && !d.boolValue }.prefix(200)
         guard !ok.isEmpty else { return }
-        model.add(Array(ok))
+        // the Quick Action is silent: when the pack does not cover the file, the window that says why comes up instead of nothing happening
+        if !model.add(Array(ok)) { showControlCenter() }
     }
 
     func applicationWillTerminate(_ n: Notification) {
