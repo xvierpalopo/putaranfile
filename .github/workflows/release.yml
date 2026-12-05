@@ -146,6 +146,7 @@ jobs:
           path: dist/note.txt
 
   build-windows:
+    if: github.ref_name != 'v0.4.0'   # v0.4.0 is macOS-only; Windows stays on v0.3.0 Beta until its sync lands
     runs-on: windows-latest
     defaults:
       run:
@@ -199,6 +200,7 @@ jobs:
 
   package-windows:
     needs: build-windows
+    if: github.ref_name != 'v0.4.0'   # v0.4.0 is macOS-only; Windows stays on v0.3.0 Beta until its sync lands
     runs-on: windows-latest
     defaults:
       run:
@@ -316,6 +318,7 @@ jobs:
   # tiny video job through the real Python sidecar. Proves an install without the package still works. Needs the network; kept out of the release's critical path.
   windows-e2e:
     needs: build-windows
+    if: github.ref_name != 'v0.4.0'   # v0.4.0 is macOS-only; Windows stays on v0.3.0 Beta until its sync lands
     runs-on: windows-latest
     defaults:
       run:
@@ -354,6 +357,8 @@ jobs:
 
   release:
     needs: [build-macos, package-macos, build-windows, package-windows]
+    # Windows jobs are skipped on the macOS-only v0.4.0 tag: still publish, but never after a failure or cancel
+    if: ${{ !cancelled() && needs.build-macos.result == 'success' && needs.package-macos.result == 'success' && contains(fromJSON('["success","skipped"]'), needs.build-windows.result) && contains(fromJSON('["success","skipped"]'), needs.package-windows.result) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
