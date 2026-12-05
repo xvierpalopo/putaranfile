@@ -37,3 +37,6 @@ docs/m4/
 *.log
 .env
 .env.*
+
+# local sound assets, never published
+SOUND/

@@ -18,8 +18,8 @@ Hapus latar foto dan video pakai AI lokal, kompres, dan konversi 270+ format lan
 </p>
 
 <p>
-  <a href="https://github.com/xvierpalopo/putaranfile/releases/latest"><img alt="Unduh untuk macOS (.dmg)" src="https://img.shields.io/badge/%E2%AC%87%20Unduh%20macOS-.dmg%20Apple%20Silicon-111111?style=for-the-badge&logo=apple&logoColor=white"></a>
-  <a href="https://github.com/xvierpalopo/putaranfile/releases/latest"><img alt="Unduh untuk Windows (.zip)" src="https://img.shields.io/badge/%E2%AC%87%20Unduh%20Windows-x64%20Preview%20.zip-0078D4?style=for-the-badge"></a>
+  <a href="https://github.com/xvierpalopo/putaranfile/releases/latest"><img alt="Unduh untuk macOS (.dmg)" src="https://img.shields.io/badge/%E2%AC%87%20Unduh%20macOS%20v0.4.0-.dmg%20Apple%20Silicon-111111?style=for-the-badge&logo=apple&logoColor=white"></a>
+  <a href="https://github.com/xvierpalopo/putaranfile/releases/tag/v0.3.0"><img alt="Unduh untuk Windows (.zip)" src="https://img.shields.io/badge/%E2%AC%87%20Unduh%20Windows%20v0.3.0-x64%20Beta%20.zip-0078D4?style=for-the-badge"></a>
 </p>
 
 <p>
@@ -60,10 +60,10 @@ Python 3.12, FFmpeg, `filee`, dan model Remove BG foto sudah ada di dalam paket 
 | Konversi 270+ format dan Kompres | langsung jalan | langsung jalan |
 | Remove BG foto | langsung jalan | langsung jalan |
 | Remove BG video | 1 klik di dalam app, unduh sekali (PyTorch dan MatAnyone, ±0,6 GB di Mac, ±1,5 GB di Windows) | langsung jalan, PyTorch dan MatAnyone sudah ikut |
-| macOS, Apple Silicon (`.dmg`) | [`PutaranFile-macOS-arm64.dmg`](https://github.com/xvierpalopo/putaranfile/releases/latest/download/PutaranFile-macOS-arm64.dmg), 1,10 GiB | [`PutaranFile-macOS-arm64-Full.dmg`](https://github.com/xvierpalopo/putaranfile/releases/latest/download/PutaranFile-macOS-arm64-Full.dmg), 1,29 GiB |
-| Windows x64, Preview (`.zip`) | [`PutaranFile-Windows-x64.zip`](https://github.com/xvierpalopo/putaranfile/releases/latest/download/PutaranFile-Windows-x64.zip), 1,20 GiB | [`PutaranFile-Windows-x64-Full.zip`](https://github.com/xvierpalopo/putaranfile/releases/latest/download/PutaranFile-Windows-x64-Full.zip), 1,42 GiB |
+| macOS, Apple Silicon, **v0.4.0** (`.dmg`) | [`PutaranFile-macOS-arm64.dmg`](https://github.com/xvierpalopo/putaranfile/releases/latest/download/PutaranFile-macOS-arm64.dmg), 1,10 GiB | [`PutaranFile-macOS-arm64-Full.dmg`](https://github.com/xvierpalopo/putaranfile/releases/latest/download/PutaranFile-macOS-arm64-Full.dmg), 1,29 GiB |
+| Windows x64, **v0.3.0 (Beta)** (`.zip`) | [`PutaranFile-Windows-x64.zip`](https://github.com/xvierpalopo/putaranfile/releases/download/v0.3.0/PutaranFile-Windows-x64.zip), 1,20 GiB | [`PutaranFile-Windows-x64-Full.zip`](https://github.com/xvierpalopo/putaranfile/releases/download/v0.3.0/PutaranFile-Windows-x64-Full.zip), 1,42 GiB |
 
-Keempat berkas ada di bawah batas 2 GiB per file di GitHub Releases, jadi gak ada yang dipecah. Ukurannya diukur di rilis v0.3.0 dan bisa beda sedikit tiap kali CI membangun ulang.
+Keempat berkas ada di bawah batas 2 GiB per file di GitHub Releases, jadi gak ada yang dipecah. Ukurannya diukur di rilis v0.3.0 (angka macOS v0.4.0 bisa beda tipis) dan bisa beda sedikit tiap kali CI membangun ulang.
 
 Cek berkas yang kamu unduh dengan `SHA256SUMS.txt` dari halaman rilis yang sama:
 
@@ -76,7 +76,7 @@ Get-FileHash .\PutaranFile-Windows-x64.zip -Algorithm SHA256   # Windows
 ```
 
 > [!NOTE]
-> v0.4.0 dikerjakan di macOS dulu. Beberapa bagiannya sudah ada di macOS dan sedang disinkronkan ke Windows: pilihan ukuran video (7 preset), konfirmasi hapus dua tahap waktu turun paket engine, dan Remove BG yang mengikuti paket engine. Daftar lengkapnya ada di [`docs/WINDOWS-SYNC.md`](docs/WINDOWS-SYNC.md). Paket v0.4.0 muncul di halaman Releases setelah tag-nya dibuat; sampai saat itu halaman Releases masih berisi v0.3.0.
+> Saat ini **macOS sudah di v0.4.0**, sedangkan **Windows masih di v0.3.0 (Beta)**. Versi Windows dikerjakan terpisah, jadi pembaruan v0.4.0 untuk Windows menyusul. Pengguna Windows tetap bisa memakai tautan v0.3.0 di tabel atas. Fitur v0.4.0 yang sedang disusul di Windows (pilihan ukuran video 7 preset, konfirmasi hapus dua tahap untuk paket engine, Remove BG yang mengikuti paket engine) tercatat di [`docs/WINDOWS-SYNC.md`](docs/WINDOWS-SYNC.md).
 
 ## Cara pakai
 
@@ -297,8 +297,8 @@ Rincian lengkapnya ada di [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 **PutaranFile**, *throw it into the ring, done.* A macOS menu-bar app and a Windows tray app (preview). Hold **⌥ (Mac) or Shift (Windows) and drag a file**, and a Liquid Glass ring appears at your cursor with context-aware actions: convert formats, compress (3 levels), merge PDFs, and offline AI background removal for photos and video with no white halo. Free, 100% local, 0% CPU when idle.
 
-- **Download:** [latest release](https://github.com/xvierpalopo/putaranfile/releases/latest). **Standard** (`PutaranFile-macOS-arm64.dmg` for macOS 14+ on Apple Silicon, `PutaranFile-Windows-x64.zip` for Windows 10/11 x64, preview): conversion, compression and photo background removal work out of the box, video is one click in the app. **Full** (`-Full`): video is inside too. Python, FFmpeg and `filee` are bundled, so nothing else needs installing. Neither build is signed: on macOS run `xattr -cr /Applications/PutaranFile.app` or use *Open Anyway*; on Windows check `SHA256SUMS.txt`, then *More info → Run anyway*.
-- **v0.4.0:** a six-page Control Center window, a silent *Launch at Login* (menu bar or tray only), remappable drag key, mouse button, Hold-to-Open and global shortcut, three engine packs with a two-step delete confirmation, and seven video size presets (macOS first, Windows sync in progress, see [`docs/WINDOWS-SYNC.md`](docs/WINDOWS-SYNC.md)).
+- **Download:** [latest release](https://github.com/xvierpalopo/putaranfile/releases/latest). **Standard** (`PutaranFile-macOS-arm64.dmg` for macOS 14+ on Apple Silicon, `PutaranFile-Windows-x64.zip` for Windows 10/11 x64, v0.3.0 Beta, [pinned to the v0.3.0 release](https://github.com/xvierpalopo/putaranfile/releases/tag/v0.3.0)): conversion, compression and photo background removal work out of the box, video is one click in the app. **Full** (`-Full`): video is inside too. Python, FFmpeg and `filee` are bundled, so nothing else needs installing. Neither build is signed: on macOS run `xattr -cr /Applications/PutaranFile.app` or use *Open Anyway*; on Windows check `SHA256SUMS.txt`, then *More info → Run anyway*.
+- **v0.4.0:** a six-page Control Center window, a silent *Launch at Login* (menu bar or tray only), remappable drag key, mouse button, Hold-to-Open and global shortcut, three engine packs with a two-step delete confirmation, and seven video size presets (macOS-only release for now; Windows stays on v0.3.0 Beta until the sync lands, see [`docs/WINDOWS-SYNC.md`](docs/WINDOWS-SYNC.md)).
 - **Licences:** MIT for this code. Video background removal uses MatAnyone (S-Lab License 1.0), non-commercial only. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 </details>
