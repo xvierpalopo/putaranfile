@@ -1,0 +1,142 @@
+name: ci
+
+# Every push to main and every pull request: build, unit tests, offscreen screenshots, and real drags in a real Explorer window.
+# release.yml runs these same jobs before it packages anything.
+on:
+  push:
+    branches: [main, "ci/**"]
+    paths-ignore: ["**.md", "docs/**"]
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  macos:
+    name: macOS build and tests
+    # arm64 runner; the app targets macOS 14+ (Package.swift), so building on a newer image is fine
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Swift Testing (`import Testing`) needs the Swift 6 toolchain that ships with Xcode 16
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Build (release)
+        run: swift build -c release
+      # tests that need filee, ffmpeg or the AI models skip themselves when those are absent
+      - name: Unit tests (no models)
+        run: swift test
+      # every screen in light and dark, clicks reaching the visible page, the Donut's size. The four animation checks need a real display:
+      # a virtual machine has no display link, so they always fail here and pass on a Mac (run `PutaranFile --selftest` there).
+      - name: Selftest (screens)
+        run: |
+          PUTARANFILE_REGISTER=0 scripts/bundle.sh "$RUNNER_TEMP/PutaranFile.app"
+          mkdir -p selftest
+          PUTARANFILE_SELFTEST_OUT="$PWD/selftest" "$RUNNER_TEMP/PutaranFile.app/Contents/MacOS/PutaranFile" --selftest > selftest/selftest.log 2>&1 && rc=0 || rc=$?
+          cat selftest/selftest.log
+          [ "$rc" -le 1 ] && grep -q "^PASS" selftest/selftest.log   # 1 = some check failed (judged below); anything else is a crash
+          ! grep "^FAIL" selftest/selftest.log | grep -vE "display link on, panel on screen|appear spring drew|at rest while visible: CPU time|flip \(Tab\): spring runs"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-screens
+          path: selftest
+
+  python:
+    name: Python layer tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # smart_rembg's CLI imports numpy and OpenCV at start-up (edge mode), so the test environment needs them
+      - run: pip install --quiet pytest numpy opencv-python-headless
+      - run: python -m pytest -q tests/test_layers.py
+        working-directory: tools/smart-rembg
+
+  windows-tests:
+    name: Windows unit tests
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      # catalog, compression, engine packs, settings, NDJSON parser, Setup (SHA256, resume, zip-slip), layered runtime + duplicates, Explorer menu keys,
+      # and the Win32 Job Object tests (Terminate / close-handle / app job: no zombie python, ffmpeg or filee)
+      - name: Build and test
+        run: |
+          dotnet test windows/PutaranFile.Windows.sln -c Release --logger "trx;LogFileName=results.trx" --results-directory test-results
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-test-results
+          path: test-results
+
+  windows-app:
+    name: Windows app (exe, screens)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      # single file, compressed, no IL trimming (it breaks WPF); the runtime (Python, ffmpeg, filee, models) is added by release.yml
+      - name: Publish win-x64 (single file)
+        run: |
+          $v = if ($env:GITHUB_REF -like 'refs/tags/v*') { $env:GITHUB_REF_NAME.Substring(1) } else { '0.0.0-dev' }
+          dotnet publish windows/PutaranFile.App -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:PublishTrimmed=false -p:DebugType=none -p:Version=$v -o publish
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-ChildItem publish | Format-Table Name, Length
+      - name: Selftest (renders the Donut and every screen offscreen)
+        run: |
+          $p = Start-Process publish/PutaranFile.exe -ArgumentList '--selftest', 'selftest' -Wait -PassThru
+          Get-Content selftest/selftest.log | Select-Object -Last 8
+          if ($p.ExitCode -ne 0) { Get-Content selftest/selftest.log | Select-String FAIL; exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-exe
+          path: publish/PutaranFile.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-screens
+          path: selftest
+
+  windows-drag:
+    name: Windows real drag from Explorer
+    needs: windows-app
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-exe
+          path: publish
+      # no engine installed here: the Donut must offer only what works without one
+      - run: ./windows/scripts/e2e-ui.ps1 -Exe (Resolve-Path publish/PutaranFile.exe).Path -Out ui-e2e -Case zip,gestures
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-drag-screens
+          path: ui-e2e

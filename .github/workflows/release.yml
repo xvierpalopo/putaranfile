@@ -8,42 +8,20 @@ on:
 permissions:
   contents: write
 
-# Four downloads, two per OS (v0.3.0): Standard (conversion, compression, Remove BG for photos; the Video module is one click inside the app)
-# and Full (adds Remove BG for video, PyTorch + MatAnyone). Each carries its own Python 3.12, static ffmpeg and filee: no Homebrew, winget or
-# Python to install. GitHub Releases takes files below 2 GiB (2.147.483.648 bytes): a Full variant that ends up at or above it is NOT uploaded
+# Two variants per OS: Standard (conversion, compression, Remove BG for photos; the Video module is one click inside the app) and Full (adds
+# Remove BG for video, PyTorch + MatAnyone). macOS: a .dmg. Windows: a Setup.exe and the same files as a portable .zip. Each carries its own
+# Python 3.12, static ffmpeg and filee: no Homebrew, winget or Python to install. GitHub Releases takes files below 2 GiB (2.147.483.648 bytes): a Full variant that ends up at or above it is NOT uploaded
 # (no split archives); its measured size goes into the release notes and the Standard download + the in-app Video module are the way.
 env:
   LIMIT_BYTES: "2147483647"
 
 jobs:
-  build-macos:
-    # arm64 runner. macos-14 is no longer offered by GitHub ('configuration macos-14-arm64-us-default is not supported', checked 2026-12-04);
-    # the app still targets macOS 14+ (Package.swift), so building on a newer image is fine
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-
-      # Swift Testing (`import Testing`) needs the Swift 6 toolchain that ships with Xcode 16
-      - uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: latest-stable
-
-      - name: Build (release)
-        run: swift build -c release
-
-      # tests that need filee, ffmpeg or the AI models skip themselves when those are absent
-      - name: Unit tests (no models)
-        run: swift test
-
-      - name: Python layer tests (model lookup, SHA256 reuse)
-        run: |
-          # smart_rembg's CLI imports numpy and OpenCV at start-up (edge mode), so the test environment needs them
-          python3 -m venv "$RUNNER_TEMP/pt" && "$RUNNER_TEMP/pt/bin/pip" install --quiet pytest numpy opencv-python-headless
-          cd tools/smart-rembg && "$RUNNER_TEMP/pt/bin/python" -m pytest -q tests/test_layers.py
+  checks:
+    uses: ./.github/workflows/ci.yml
 
   package-macos:
-    needs: build-macos
-    runs-on: macos-15
+    needs: checks
+    runs-on: macos-26   # macos-15 jobs sat in the queue until GitHub cancelled them (15 minutes, 2026-12-25)
     strategy:
       fail-fast: false
       matrix:
@@ -52,7 +30,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: latest-stable
+          xcode-version: "26.3"   # the SDK v0.4.0 was built with: a newer one can change how the windows look
 
       - name: Version and names
         id: v
@@ -120,6 +98,13 @@ jobs:
           test -s "$RUNNER_TEMP/conv/disc.jpg"
           run "$B/bin/ffmpeg" -v error -y -f lavfi -i testsrc=duration=1:size=320x240:rate=10 -c:v libx264 -crf 28 "$RUNNER_TEMP/t.mp4"
           test -s "$RUNNER_TEMP/t.mp4"
+          if [ "$PROFILE" = full ]; then
+            echo "== a real Remove BG video job, offline (CPU: the runner is a virtual machine)"
+            run "$B/bin/ffmpeg" -v error -y -f lavfi -i color=c=white:s=160x160:r=10:d=1 -vf "drawbox=x=40:y=40:w=80:h=80:color=red:t=fill" -pix_fmt yuv420p "$RUNNER_TEMP/clip.mp4"
+            run "$B/smart-rembg/smart-rembg" video "$RUNNER_TEMP/clip.mp4" -o "$RUNNER_TEMP/clip_out" --format prores4444 --device cpu
+            run "$B/bin/ffprobe" -v error -select_streams v:0 -show_entries stream=codec_name,pix_fmt,nb_frames -of default=nw=1 "$RUNNER_TEMP/clip_out_prores4444.mov" | tee "$RUNNER_TEMP/probe.txt"
+            grep -q "codec_name=prores" "$RUNNER_TEMP/probe.txt" && grep -q "pix_fmt=yuva444p" "$RUNNER_TEMP/probe.txt"
+          fi
           echo "== the package is not written to while it runs"
           ! find "$B" -name __pycache__ | grep -q .
           hdiutil detach "$MNT" >/dev/null
@@ -145,62 +130,8 @@ jobs:
           name: notes-macOS-${{ matrix.variant }}
           path: dist/note.txt
 
-  build-windows:
-    if: github.ref_name != 'v0.4.0'   # v0.4.0 is macOS-only; Windows stays on v0.3.0 Beta until its sync lands
-    runs-on: windows-latest
-    defaults:
-      run:
-        shell: pwsh
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 8.0.x
-
-      - name: Version
-        id: v
-        run: |
-          if ($env:GITHUB_REF -like 'refs/tags/v*') { $v = $env:GITHUB_REF_NAME.Substring(1) } else { $v = '0.0.0-dev' }
-          "version=$v" >> $env:GITHUB_OUTPUT
-          dotnet --info | Select-String 'Version:' | Select-Object -First 1
-
-      # catalog, compression, onboarding/settings, NDJSON parser, Setup (SHA256, resume, zip-slip), layered runtime + duplicates, storage manager,
-      # Explorer menu keys, and the Win32 Job Object tests (Terminate / close-handle / app job: no zombie python, ffmpeg or filee)
-      - name: Build and test
-        run: |
-          dotnet test windows/PutaranFile.Windows.sln -c Release --logger "trx;LogFileName=results.trx" --results-directory test-results
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-
-      - name: Selftest (renders the Donut and every popover screen offscreen)
-        run: |
-          dotnet run --project windows/PutaranFile.App -c Release -- --selftest selftest-dotnet-run
-          if ($LASTEXITCODE -ne 0) { Get-Content selftest-dotnet-run/selftest.log; exit 1 }
-
-      # single file, compressed, no IL trimming (it breaks WPF); the runtime (Python, ffmpeg, filee, models) is added by package-windows
-      - name: Publish win-x64 (single file)
-        run: |
-          dotnet publish windows/PutaranFile.App -c Release -r win-x64 --self-contained true `
-            -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
-            -p:PublishTrimmed=false -p:DebugType=none -p:Version=${{ steps.v.outputs.version }} -o publish
-          Get-ChildItem publish | Format-Table Name, Length
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows-exe
-          path: publish/PutaranFile.exe
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: windows-selftest-screens
-          path: |
-            selftest-dotnet-run
-            test-results
-
   package-windows:
-    needs: build-windows
-    if: github.ref_name != 'v0.4.0'   # v0.4.0 is macOS-only; Windows stays on v0.3.0 Beta until its sync lands
+    needs: checks
     runs-on: windows-latest
     defaults:
       run:
@@ -209,8 +140,9 @@ jobs:
       fail-fast: false
       matrix:
         variant: [standard, full]
+        kind: [setup, zip]
     env:
-      ZIP: ${{ matrix.variant == 'full' && 'PutaranFile-Windows-x64-Full.zip' || 'PutaranFile-Windows-x64.zip' }}
+      FILE: PutaranFile-Windows-x64${{ matrix.variant == 'full' && '-Full' || '' }}${{ matrix.kind == 'setup' && '-Setup.exe' || '.zip' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -226,6 +158,7 @@ jobs:
         run: |
           if ($env:GITHUB_REF -like 'refs/tags/v*') { $v = $env:GITHUB_REF_NAME.Substring(1) } else { $v = '0.0.0-dev' }
           "version=$v" >> $env:GITHUB_OUTPUT
+          "file=$(($v -split '-')[0]).0" >> $env:GITHUB_OUTPUT
 
       - uses: actions/cache@v4
         with:
@@ -237,43 +170,58 @@ jobs:
           PUTARANFILE_VERSION: ${{ steps.v.outputs.version }}
           PUTARANFILE_CACHE: ${{ runner.temp }}\pfcache
         run: |
-          New-Item -ItemType Directory -Force stage | Out-Null
+          New-Item -ItemType Directory -Force stage, dist | Out-Null
           ./windows/scripts/bundle-runtime.ps1 -Out stage/bundled -Variant ${{ matrix.variant }}
 
       - name: Stage the package
         run: |
           Copy-Item publish/PutaranFile.exe stage
-          New-Item -ItemType Directory -Force stage/scripts | Out-Null
-          Copy-Item windows/scripts/install-context-menu.ps1 stage/scripts
           Copy-Item windows/scripts/README-WINDOWS.txt, LICENSE, THIRD-PARTY-NOTICES.md stage
-          '{0:N0} MB staged' -f ((Get-ChildItem stage -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
+          if ('${{ matrix.kind }}' -eq 'zip') { New-Item -ItemType Directory -Force stage/scripts | Out-Null; Copy-Item windows/scripts/install-context-menu.ps1 stage/scripts }
+          $files = Get-ChildItem stage -Recurse -File
+          '{0:N0} MB staged in {1:N0} files' -f (($files | Measure-Object Length -Sum).Sum / 1MB), $files.Count
+          $root = (Resolve-Path stage).Path.Length + 1
+          'longest path inside the package: {0} characters' -f ($files | ForEach-Object { $_.FullName.Length - $root } | Measure-Object -Maximum).Maximum
 
-      # 7-Zip's Deflate at -mx=9 squeezes a few percent more than Compress-Archive and the zip still opens in Explorer. (-mfb=258 -mpass=15 was tried: over 25 minutes
-      # for the model's incompressible weights alone, for about 1% less size.)
-      - name: Zip
+      - name: Setup.exe (Inno Setup)
+        if: matrix.kind == 'setup'
         run: |
-          New-Item -ItemType Directory -Force dist | Out-Null
-          7z a -tzip -mx=9 "dist/$env:ZIP" ./stage/* | Select-Object -Last 3
+          $iscc = @((Get-Command iscc -ErrorAction SilentlyContinue).Source, "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+          if (-not $iscc) { throw 'Inno Setup is not on this runner' }
+          & $iscc /Qp "/O$PWD\dist" "/DStage=$((Resolve-Path stage).Path)" "/DAppVersion=${{ steps.v.outputs.version }}" "/DFileVersion=${{ steps.v.outputs.file }}" "/DOutName=$([IO.Path]::GetFileNameWithoutExtension($env:FILE))" windows\installer\PutaranFile.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      # -mx=9 took over ten minutes here, almost all of it on model weights that do not compress
+      - name: Portable zip
+        if: matrix.kind == 'zip'
+        run: 7z a -tzip -mx=5 "dist/$env:FILE" ./stage/* | Select-Object -Last 3
 
       - name: Size against the 2 GiB limit
         id: size
         run: |
-          $bytes = (Get-Item "dist/$env:ZIP").Length
+          $bytes = (Get-Item "dist/$env:FILE").Length
           $gib = [math]::Round($bytes / 1GB, 2)
           if ($bytes -le [int64]$env:LIMIT_BYTES) {
             "upload=true" >> $env:GITHUB_OUTPUT
-            "- ``$env:ZIP``: $bytes bytes ($gib GiB)" | Set-Content dist/note.txt
+            "- ``$env:FILE``: $bytes bytes ($gib GiB)" | Set-Content dist/note.txt
           } else {
             "upload=false" >> $env:GITHUB_OUTPUT
-            "- ``$env:ZIP``: **not uploaded**. Measured $bytes bytes ($gib GiB), at or above GitHub's 2 GiB limit per file. Use the Standard download and add the Video module with one click inside the app." | Set-Content dist/note.txt
+            "- ``$env:FILE``: **not uploaded**. Measured $bytes bytes ($gib GiB), at or above GitHub's 2 GiB limit per file. Use the Standard download and add the Video module with one click inside the app." | Set-Content dist/note.txt
           }
           Get-Content dist/note.txt | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
           if ('${{ matrix.variant }}' -eq 'standard' -and $bytes -gt [int64]$env:LIMIT_BYTES) { throw 'the Standard download itself is over the limit' }
+          Remove-Item stage -Recurse -Force   # everything below uses what the user downloads, not the staging folder
 
-      # the zip's own exe, not the dev build: proves the single-file bundle starts and WPF's native libraries extract
-      - name: Smoke test the published exe
+      # ---- Setup.exe: installed, used, updated while running, used again, removed: what a person does with it
+      - name: Install, use, update, use again, uninstall
+        if: matrix.kind == 'setup'
+        run: ./windows/scripts/e2e-setup.ps1 -Setup "dist/$env:FILE" -Out setup-e2e ${{ matrix.variant == 'full' && '-Full' || '' }}
+
+      # ---- the zip's own exe: proves the single-file bundle starts and WPF's native libraries extract
+      - name: Smoke test the portable copy
+        if: matrix.kind == 'zip'
         run: |
-          7z x "dist/$env:ZIP" -ounzipped -y | Select-Object -Last 2
+          7z x "dist/$env:FILE" -ounzipped -y | Select-Object -Last 2
           $p = Start-Process unzipped/PutaranFile.exe -ArgumentList '--selftest', 'selftest-published' -Wait -PassThru
           if ($p.ExitCode -ne 0) { Get-Content selftest-published/selftest.log; exit 1 }
           Get-Content selftest-published/selftest.log | Select-Object -Last 8
@@ -289,6 +237,7 @@ jobs:
       # Zero prerequisites, proven on the extracted zip: PATH is System32 only (no Python, no ffmpeg, no winget), app data is empty. Real photo job through the
       # app's own runner, filee conversion, ffmpeg compression; Full also runs a real video job and cancels another one (no python/ffmpeg left behind).
       - name: Zero-prerequisite end-to-end on the extracted zip
+        if: matrix.kind == 'zip'
         env:
           PUTARANFILE_E2E_BUNDLED: ${{ github.workspace }}\unzipped\bundled
           PUTARANFILE_E2E_REPORT: ${{ github.workspace }}\e2e-bundled.txt
@@ -301,24 +250,24 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: steps.size.outputs.upload == 'true'
         with:
-          name: PutaranFile-Windows-${{ matrix.variant }}
-          path: dist/${{ env.ZIP }}
+          name: PutaranFile-Windows-${{ matrix.variant }}-${{ matrix.kind }}
+          path: dist/${{ env.FILE }}
           compression-level: 0
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: notes-Windows-${{ matrix.variant }}
+          name: notes-Windows-${{ matrix.variant }}-${{ matrix.kind }}
           path: |
             dist/note.txt
             e2e-bundled.txt
             selftest-published
+            setup-e2e
 
   # Real downloads on a real Windows machine through the v0.2.0-style installer (no bundled runtime): filee zip (SHA256), pip, BiRefNet, then a photo job and a
   # tiny video job through the real Python sidecar. Proves an install without the package still works. Needs the network; kept out of the release's critical path.
   windows-e2e:
-    needs: build-windows
-    if: github.ref_name != 'v0.4.0'   # v0.4.0 is macOS-only; Windows stays on v0.3.0 Beta until its sync lands
+    needs: checks
     runs-on: windows-latest
     defaults:
       run:
@@ -356,9 +305,7 @@ jobs:
           path: e2e-report.txt
 
   release:
-    needs: [build-macos, package-macos, build-windows, package-windows]
-    # Windows jobs are skipped on the macOS-only v0.4.0 tag: still publish, but never after a failure or cancel
-    if: ${{ !cancelled() && needs.build-macos.result == 'success' && needs.package-macos.result == 'success' && contains(fromJSON('["success","skipped"]'), needs.build-windows.result) && contains(fromJSON('["success","skipped"]'), needs.package-windows.result) }}
+    needs: [checks, package-macos, package-windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -379,7 +326,9 @@ jobs:
           {
             echo "## Downloads"
             echo
-            echo "Standard (conversion, compression, Remove BG for photos; Remove BG for video is one click inside the app) and Full (video included). Nothing else to install."
+            echo "**Windows:** \`PutaranFile-Windows-x64-Setup.exe\`. **macOS (Apple Silicon):** \`PutaranFile-macOS-arm64.dmg\`. Nothing else to install."
+            echo
+            echo "Standard: conversion, compression, Remove BG for photos (Remove BG for video is one click inside the app). Full: video included. The \`.zip\` files are the portable Windows version."
             echo
             cat notes/notes-*/note.txt
             echo
