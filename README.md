@@ -12,15 +12,15 @@ Hapus latar foto dan video pakai AI lokal, kompres, dan konversi 270+ format lan
   <a href="https://github.com/xvierpalopo/putaranfile/releases/latest"><img alt="Rilis terbaru" src="https://img.shields.io/github/v/release/xvierpalopo/putaranfile?style=flat-square&color=7D39EE&label=rilis"></a>
   <a href="https://github.com/xvierpalopo/putaranfile/actions/workflows/ci.yml"><img alt="Status tes otomatis" src="https://img.shields.io/github/actions/workflow/status/xvierpalopo/putaranfile/ci.yml?branch=main&style=flat-square&label=tes"></a>
   <img alt="macOS 14+ Apple Silicon" src="https://img.shields.io/badge/macOS-14%2B%20Apple%20Silicon-111111?style=flat-square&logo=apple&logoColor=white">
-  <img alt="Windows 10 dan 11 x64, Preview" src="https://img.shields.io/badge/Windows-10%20%7C%2011%20x64%20Preview-0078D4?style=flat-square">
+  <img alt="Windows 10 dan 11 x64" src="https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078D4?style=flat-square">
   <img alt="Lisensi MIT" src="https://img.shields.io/badge/lisensi-MIT-7D39EE?style=flat-square">
   <img alt="100% offline" src="https://img.shields.io/badge/100%25-offline-7D39EE?style=flat-square">
   <img alt="CPU saat diam 0,0%" src="https://img.shields.io/badge/CPU%20diam-0%2C0%25-7D39EE?style=flat-square">
 </p>
 
 <p>
-  <a href="https://github.com/xvierpalopo/putaranfile/releases/latest"><img alt="Unduh untuk macOS (.dmg)" src="https://img.shields.io/badge/%E2%AC%87%20Unduh%20macOS%20v0.4.0-.dmg%20Apple%20Silicon-111111?style=for-the-badge&logo=apple&logoColor=white"></a>
-  <a href="https://github.com/xvierpalopo/putaranfile/releases/tag/v0.3.0"><img alt="Unduh untuk Windows (.zip)" src="https://img.shields.io/badge/%E2%AC%87%20Unduh%20Windows%20v0.3.0-x64%20Beta%20.zip-0078D4?style=for-the-badge"></a>
+  <a href="https://github.com/xvierpalopo/putaranfile/releases/latest/download/PutaranFile-Windows-x64-Setup.exe"><img alt="Unduh untuk Windows (Setup.exe)" src="https://img.shields.io/badge/%E2%AC%87%20Unduh%20Windows-Setup.exe-0078D4?style=for-the-badge"></a>
+  <a href="https://github.com/xvierpalopo/putaranfile/releases/latest/download/PutaranFile-macOS-arm64.dmg"><img alt="Unduh untuk macOS (.dmg)" src="https://img.shields.io/badge/%E2%AC%87%20Unduh%20macOS-.dmg%20Apple%20Silicon-111111?style=for-the-badge&logo=apple&logoColor=white"></a>
 </p>
 
 <p>
@@ -28,13 +28,14 @@ Hapus latar foto dan video pakai AI lokal, kompres, dan konversi 270+ format lan
   <a href="#cara-pakai">Cara Pakai</a> ·
   <a href="#fitur-utama">Fitur</a> ·
   <a href="#faq">FAQ</a> ·
-  <a href="#bangun-dari-source">Bangun dari Source</a>
+  <a href="#bangun-dari-source">Bangun dari Source</a> ·
+  <a href="#english">English</a>
 </p>
 
 </div>
 
 > [!IMPORTANT]
-> Aplikasi ini belum ditandatangani (*unsigned*) dan belum ternotarisasi Apple. Waktu pertama dibuka, Gatekeeper di macOS atau SmartScreen di Windows akan menahannya dan menampilkan peringatan. Itu perilaku normal untuk build tanpa tanda tangan, bukan tanda file rusak. Cara membukanya ada di [Panduan pasang](#panduan-pasang). Cocokkan juga SHA-256 berkasnya dengan `SHA256SUMS.txt` sebelum dibuka. Build Windows masih berstatus Preview.
+> Aplikasi ini belum ditandatangani (*unsigned*) dan belum ternotarisasi Apple. Waktu pertama dibuka, Gatekeeper di macOS atau SmartScreen di Windows akan menahannya dan menampilkan peringatan. Itu perilaku normal untuk build tanpa tanda tangan, bukan tanda file rusak. Cara membukanya ada di [Panduan pasang](#panduan-pasang). Cocokkan juga SHA-256 berkasnya dengan `SHA256SUMS.txt` sebelum dibuka.
 
 <div align="center">
 
@@ -61,10 +62,11 @@ Python 3.12, FFmpeg, `filee`, dan model Remove BG foto sudah ada di dalam paket 
 | Konversi 270+ format dan Kompres | langsung jalan | langsung jalan |
 | Remove BG foto | langsung jalan | langsung jalan |
 | Remove BG video | 1 klik di dalam app, unduh sekali (PyTorch dan MatAnyone, ±0,6 GB di Mac, ±1,5 GB di Windows) | langsung jalan, PyTorch dan MatAnyone sudah ikut |
-| macOS, Apple Silicon, **v0.4.0** (`.dmg`) | [`PutaranFile-macOS-arm64.dmg`](https://github.com/xvierpalopo/putaranfile/releases/latest/download/PutaranFile-macOS-arm64.dmg), 1,10 GiB | [`PutaranFile-macOS-arm64-Full.dmg`](https://github.com/xvierpalopo/putaranfile/releases/latest/download/PutaranFile-macOS-arm64-Full.dmg), 1,29 GiB |
-| Windows x64, **v0.3.0 (Beta)** (`.zip`) | [`PutaranFile-Windows-x64.zip`](https://github.com/xvierpalopo/putaranfile/releases/download/v0.3.0/PutaranFile-Windows-x64.zip), 1,20 GiB | [`PutaranFile-Windows-x64-Full.zip`](https://github.com/xvierpalopo/putaranfile/releases/download/v0.3.0/PutaranFile-Windows-x64-Full.zip), 1,42 GiB |
+| **Windows 10/11 x64** (`Setup.exe`) | [`PutaranFile-Windows-x64-Setup.exe`](https://github.com/xvierpalopo/putaranfile/releases/latest/download/PutaranFile-Windows-x64-Setup.exe), 1,11 GiB | [`PutaranFile-Windows-x64-Full-Setup.exe`](https://github.com/xvierpalopo/putaranfile/releases/latest/download/PutaranFile-Windows-x64-Full-Setup.exe), 1,29 GiB |
+| **macOS 14+, Apple Silicon** (`.dmg`) | [`PutaranFile-macOS-arm64.dmg`](https://github.com/xvierpalopo/putaranfile/releases/latest/download/PutaranFile-macOS-arm64.dmg), 1,10 GiB | [`PutaranFile-macOS-arm64-Full.dmg`](https://github.com/xvierpalopo/putaranfile/releases/latest/download/PutaranFile-macOS-arm64-Full.dmg), 1,29 GiB |
+| Windows portabel, tanpa pemasang (`.zip`) | [`PutaranFile-Windows-x64.zip`](https://github.com/xvierpalopo/putaranfile/releases/latest/download/PutaranFile-Windows-x64.zip), 1,20 GiB | [`PutaranFile-Windows-x64-Full.zip`](https://github.com/xvierpalopo/putaranfile/releases/latest/download/PutaranFile-Windows-x64-Full.zip), 1,42 GiB |
 
-Keempat berkas ada di bawah batas 2 GiB per file di GitHub Releases, jadi gak ada yang dipecah. Ukurannya diukur di rilis v0.3.0 (angka macOS v0.4.0 bisa beda tipis) dan bisa beda sedikit tiap kali CI membangun ulang.
+Bingung pilih yang mana? Ambil **Standard**. Ukuran di atas bisa beda tipis di tiap rilis.
 
 Cek berkas yang kamu unduh dengan `SHA256SUMS.txt` dari halaman rilis yang sama:
 
@@ -73,25 +75,36 @@ shasum -a 256 PutaranFile-macOS-arm64.dmg          # macOS
 ```
 
 ```powershell
-Get-FileHash .\PutaranFile-Windows-x64.zip -Algorithm SHA256   # Windows
+Get-FileHash .\PutaranFile-Windows-x64-Setup.exe -Algorithm SHA256   # Windows
 ```
 
 > [!NOTE]
-> Saat ini **macOS sudah di v0.4.0**, sedangkan **Windows masih di v0.3.0 (Beta)**. Versi Windows dikerjakan terpisah, jadi pembaruan v0.4.0 untuk Windows menyusul. Pengguna Windows tetap bisa memakai tautan v0.3.0 di tabel atas. Fitur v0.4.0 yang sedang disusul di Windows (pilihan ukuran video 7 preset, konfirmasi hapus dua tahap untuk paket engine, Remove BG yang mengikuti paket engine) tercatat di [`docs/WINDOWS-SYNC.md`](docs/WINDOWS-SYNC.md).
+> Beberapa fitur macOS masih menyusul di Windows: tujuh pilihan ukuran video dan konfirmasi dua tahap saat menghapus file AI. Daftarnya ada di [`docs/WINDOWS-SYNC.md`](docs/WINDOWS-SYNC.md). Yang berubah di tiap versi ada di [CHANGELOG.md](CHANGELOG.md).
 
 ## Cara pakai
 
-1. Tahan **⌥ Option** (macOS) atau **Shift** (Windows), lalu seret file dari Finder atau Explorer.
+1. Seret file dari Finder atau Explorer. Sambil menyeret, tahan **⌥ Option** (macOS) atau **Shift** (Windows).
 2. Lingkaran kaca muncul di kursor. **Tab** atau roda mouse membalik ke sisi B, **Esc** membatalkan.
 3. Lepas file di irisan yang kamu mau.
 
+> [!TIP]
+> Di Windows, seret dulu baru tahan `Shift`. Kalau `Shift` ditahan duluan, Explorer memilih serentang file dan semuanya ikut terseret.
+
 Hasilnya jadi file baru di sebelah aslinya. File aslinya gak pernah ditimpa.
+
+<div align="center">
+
+<img src="docs/images/windows-donut.webp" alt="Donut PutaranFile terbuka di atas jendela Explorer Windows, dengan irisan Remove BG tersorot" width="760">
+<br>
+<sub>Di Windows: foto diseret dari Explorer, siap dilepas di Remove BG.</sub>
+
+</div>
 
 Tombol penahannya bisa diganti, dan ada beberapa cara lain membuka Donut. Semuanya diatur di tab **Pintasan & Gestur** di Control Center:
 
 | Cara | macOS | Windows |
 |---|---|---|
-| Seret sambil menahan tombol | `⌥ Option` (bawaan) | `Shift` (bawaan sejak v0.4.0; v0.3.0 memakai `Ctrl`, yang di Explorer berarti salin) |
+| Seret sambil menahan tombol | `⌥ Option` (bawaan) | `Shift` (bawaan) |
 | Hold-to-Open | Seret lalu diam 450 ms, Donut terbuka tanpa tombol. Mati di awal, rentang 250 sampai 1000 ms | Sama |
 | Klik tengah atau kanan | Pengganti klik kiri. Finder dan Explorer tidak menyeret file dengan tombol itu, jadi Donut memakai file yang sedang terpilih. macOS meminta izin Automation sekali | Sama |
 | Pintasan global | `⌃⇧Space` membuka Donut untuk file yang terpilih | `Ctrl+Shift+Space` |
@@ -122,7 +135,7 @@ Kalau kamu pakai `Option+Tab` buat pindah jendela, ubah tombol balik sisi ke **T
 | Tab | Isinya |
 |---|---|
 | Beranda | Zona seret file, pintasan aktif, status engine dan GPU, daftar kerjaan |
-| Umum | Jalankan saat login, perilaku jendela, lokasi hasil, tingkat kompresi, ketajaman potongan, ukuran video |
+| Umum | Jalankan saat login, perilaku jendela, lokasi hasil, tingkat kompresi, ketajaman potongan, ukuran video (macOS) |
 | Pintasan & Gestur | Tombol penahan, tombol mouse, Hold-to-Open, jarak seret, tombol balik sisi, pintasan global |
 | Lingkaran Donut | Atur isi dan urutan irisan per jenis file, dengan pratinjau langsung, plus ukuran Donut |
 | Tampilan | Mode terang atau gelap, warna aksen, kejernihan kaca |
@@ -138,9 +151,9 @@ Gak semua orang butuh AI 2 GB. Pilih paketnya di **Engine & Tentang**, dan ganti
 | + Remove BG Foto | Python, ONNX Runtime, BiRefNet | 1,71 GiB | 1,76 GiB |
 | + Foto & Video | PyTorch dan MatAnyone | 2,34 GiB | 3,19 GiB |
 
-Angka itu ukuran yang benar-benar terpakai di disk setelah dipasang dari nol. Kalau ada file AI hasil unduhan di disk, pindah ke paket yang lebih kecil tidak pernah menghapusnya diam-diam. Tahap pertama menawarkan menyimpannya (bisa balik tanpa unduh ulang) atau menghapusnya. Kalau kamu memilih hapus, tahap kedua menyebut ukuran persisnya dan menanyakan sekali lagi sebelum apa pun dihapus permanen.
+Angka itu ukuran yang benar-benar terpakai di disk setelah dipasang dari nol. Pindah ke paket yang lebih kecil tidak pernah menghapus file AI diam-diam. Di Windows filenya tetap disimpan, dan bisa kamu hapus sendiri dari kartu Penyimpanan. Di macOS ada dua tahap: tahap pertama menawarkan menyimpannya (bisa balik tanpa unduh ulang) atau menghapusnya. Kalau kamu memilih hapus, tahap kedua menyebut ukuran persisnya dan menanyakan sekali lagi sebelum apa pun dihapus permanen.
 
-### Ukuran video
+### Ukuran video (macOS)
 
 Konversi dan kompres video punya tujuh pilihan ukuran: `Asli`, `1080p`, `720p`, `480p`, `360p`, `240p`, dan `144p`. Angkanya sisi pendek video, jadi video vertikal 1080x1920 di 720p jadi 720x1280. Rasio dijaga, video gak pernah diperbesar, dan sisi ganjil dibulatkan ke genap karena H.264, HEVC, dan VP9 menolak ukuran ganjil. Dari 240p ke bawah, audionya ikut dihemat supaya filenya benar-benar kecil.
 
@@ -175,15 +188,23 @@ Upgrade dari v0.2.0 cukup menimpa app. Pengaturan, riwayat, dan urutan Donut tet
 
 <br>
 
-Butuh Windows 10 (1809+) atau 11, x64. Ini build **Preview**: dibuat dan diuji otomatis di CI Windows (tes unit, render layar, unduhan dan pekerjaan Remove BG nyata, dan uji tanpa prasyarat dari zip yang diekstrak), tapi belum dicoba di banyak PC sungguhan. GPU (CUDA, DirectML, NVENC, AMF, QSV) belum teruji karena runner CI tidak punya GPU. Kalau ada yang aneh, bikin issue.
+Butuh Windows 10 (1809+) atau 11, x64.
 
-1. Unduh `PutaranFile-Windows-x64.zip` (Standard) atau `PutaranFile-Windows-x64-Full.zip`. Ekstrak ke folder mana saja, dan biarkan folder `bundled` di samping `PutaranFile.exe`.
-2. Jalankan `PutaranFile.exe`. Build ini tidak ditandatangani, jadi Windows bisa menampilkan "Windows protected your PC". Cocokkan SHA-256 zip dengan `SHA256SUMS.txt`, lalu klik **More info → Run anyway**. Cara lain: klik kanan zip → **Properties → Unblock** sebelum diekstrak.
-3. Ikonnya ada di area notifikasi, kadang di balik panah `^`.
-4. Tahan **Shift** sambil seret file dari Explorer, dan lingkaran muncul di kursor.
-5. Opsional: **Pengaturan → Pasang ke Menu** (atau `scripts\install-context-menu.ps1`) menambah klik kanan **Remove BG Pro (PutaranFile)** untuk foto dan video, tanpa hak admin. Di Windows 11 letaknya di "Show more options".
+1. Unduh [`PutaranFile-Windows-x64-Setup.exe`](https://github.com/xvierpalopo/putaranfile/releases/latest/download/PutaranFile-Windows-x64-Setup.exe) dan klik dua kali.
+2. Kalau muncul "Windows protected your PC", klik **More info → Run anyway**. Peringatan itu muncul karena build ini belum ditandatangani.
+3. Ikuti pemasangnya. Tidak perlu hak admin. Menu klik kanan **Remove BG Pro** ikut terpasang, kecuali kamu hapus centangnya.
+4. PutaranFile terbuka, dan ikonnya ada di dekat jam, kadang di balik panah `^`.
+5. Seret file dari Explorer, lalu tahan **Shift**. Lingkaran muncul di kursor.
 
-Data kerjamu ada di `%LOCALAPPDATA%\PutaranFile`, dan runtime-nya di folder `bundled` di samping exe. Upgrade dari v0.2.0 sama seperti di macOS: salinan kembar ditawarkan untuk dibersihkan, tidak dihapus otomatis.
+**Memperbarui:** jalankan `Setup.exe` versi baru. Aplikasi yang sedang terbuka ditutup otomatis, dan pengaturanmu tetap.
+
+**Menghapus:** Pengaturan Windows → Apps → PutaranFile → Uninstall. Kamu akan ditanya apakah pengaturan dan file AI ikut dihapus.
+
+**Versi portabel:** ekstrak `.zip` ke folder berjalur pendek, misalnya `C:\Tools\PutaranFile`, biarkan folder `bundled` di samping `PutaranFile.exe`, lalu jalankan. Menu klik kanannya dipasang dari **Pengaturan → Pasang ke Menu**. Di Windows 11 letaknya di "Show more options".
+
+Tiap rilis diuji otomatis di mesin Windows Server 2025, yang tampilan dan Explorer-nya sama dengan Windows 11: dipasang, dipakai menyeret file dari Explorer, diperbarui, lalu dihapus. Yang belum teruji adalah jalur GPU (CUDA, DirectML, NVENC, AMF, Quick Sync), karena mesin ujinya tidak punya GPU. Kalau ada yang aneh, [buat issue](https://github.com/xvierpalopo/putaranfile/issues/new/choose).
+
+Data kerjamu ada di `%LOCALAPPDATA%\PutaranFile`.
 
 </details>
 
@@ -265,7 +286,7 @@ scripts/make-dmg.sh dist/x.dmg full    # + PyTorch dan MatAnyone; `none` = build
 dotnet test windows/PutaranFile.Windows.sln -c Release   # tes Windows
 ```
 
-Panduan lengkapnya, termasuk letak kode dan cara membuat rilis, ada di [CONTRIBUTING.md](CONTRIBUTING.md). Yang berubah di tiap versi ada di [CHANGELOG.md](CHANGELOG.md).
+Panduan lengkapnya, termasuk letak kode dan cara membuat rilis, ada di [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ```
 Package.swift  Sources/  Tests/       # app macOS (Swift Package: DonutCore + PutaranFile)
@@ -294,15 +315,18 @@ Berkas [`LICENSE`](LICENSE) (MIT) hanya mencakup kode PutaranFile. Komponen lain
 
 Rincian lengkapnya ada di [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
+## English
+
 <details>
-<summary><b>English summary</b></summary>
+<summary><b>What it does, and how to install it</b></summary>
 
 <br>
 
-**PutaranFile**, *throw it into the ring, done.* A macOS menu-bar app and a Windows tray app (preview). Hold **⌥ (Mac) or Shift (Windows) and drag a file**, and a Liquid Glass ring appears at your cursor with context-aware actions: convert formats, compress (3 levels), merge PDFs, and offline AI background removal for photos and video with no white halo. Free, 100% local, 0% CPU when idle.
+**PutaranFile**, *throw it into the ring, done.* A macOS menu-bar app and a Windows tray app. Drag a file, **hold ⌥ (Mac) or Shift (Windows)**, and a Liquid Glass ring appears at your cursor with context-aware actions: convert formats, compress (3 levels), merge PDFs, and offline AI background removal for photos and video with no white halo. Free, 100% local, 0% CPU when idle.
 
-- **Download:** [latest release](https://github.com/xvierpalopo/putaranfile/releases/latest). **Standard** (`PutaranFile-macOS-arm64.dmg` for macOS 14+ on Apple Silicon, `PutaranFile-Windows-x64.zip` for Windows 10/11 x64, v0.3.0 Beta, [pinned to the v0.3.0 release](https://github.com/xvierpalopo/putaranfile/releases/tag/v0.3.0)): conversion, compression and photo background removal work out of the box, video is one click in the app. **Full** (`-Full`): video is inside too. Python, FFmpeg and `filee` are bundled, so nothing else needs installing. Neither build is signed: on macOS run `xattr -cr /Applications/PutaranFile.app` or use *Open Anyway*; on Windows check `SHA256SUMS.txt`, then *More info → Run anyway*.
-- **v0.4.0:** a six-page Control Center window, a silent *Launch at Login* (menu bar or tray only), remappable drag key, mouse button, Hold-to-Open and global shortcut, three engine packs with a two-step delete confirmation, and seven video size presets (macOS-only release for now; Windows stays on v0.3.0 Beta until the sync lands, see [`docs/WINDOWS-SYNC.md`](docs/WINDOWS-SYNC.md)).
+- **Windows 10/11 x64:** download [`PutaranFile-Windows-x64-Setup.exe`](https://github.com/xvierpalopo/putaranfile/releases/latest/download/PutaranFile-Windows-x64-Setup.exe) and run it. No administrator rights, nothing else to install. If SmartScreen appears: *More info → Run anyway*.
+- **macOS 14+ on Apple Silicon:** download [`PutaranFile-macOS-arm64.dmg`](https://github.com/xvierpalopo/putaranfile/releases/latest/download/PutaranFile-macOS-arm64.dmg), drag the app to Applications, then run `xattr -cr /Applications/PutaranFile.app` or use *Open Anyway*.
+- **Standard or Full?** Standard does conversion, compression and photo background removal out of the box; video background removal is one click in the app. The `-Full` files include video too. Neither build is signed, so check `SHA256SUMS.txt`.
 - **Licences:** MIT for this code. Video background removal uses MatAnyone (S-Lab License 1.0), non-commercial only. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 </details>

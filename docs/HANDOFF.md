@@ -6,11 +6,11 @@ Tanggal: 2026-12-25 · Repo: https://github.com/xvierpalopo/putaranfile. Riwayat
 
 | | macOS | Windows |
 |---|---|---|
-| Rilis publik terakhir | v0.4.0 | v0.3.0 (Beta, `.zip`) |
-| Di `main` | sama dengan v0.4.0 | 0.4.1: redesign, `Setup.exe`, dan perbaikan di bawah |
+| Rilis publik terakhir | v0.4.1 | v0.4.1 |
+| Isinya | sama dengan v0.4.0 | redesign, `Setup.exe`, dan perbaikan di bawah |
 | Unduhan | `.dmg` Standard dan Full | `Setup.exe` dan `.zip`, masing-masing Standard dan Full |
 
-**Tag `v0.4.1` belum dibuat.** Tag hanya dibuat setelah pemilik repo bilang ya. Tautan unduh Windows di README baru berfungsi setelah rilis itu terbit.
+Tag rilis hanya dibuat setelah pemilik repo bilang ya. Kalau job macOS dibatalkan tanpa langkah apa pun, GitHub sedang kekurangan mesin Mac: `gh run rerun <id> --failed` mengulang job itu saja.
 
 ## 2. Yang berubah di Windows
 
@@ -43,5 +43,5 @@ Jalankan `release.yml` lewat **Run workflow** untuk membangun dan menguji semua 
 
 ## 5. Langkah berikut
 
-1. Tag `v0.4.1` setelah pemilik repo setuju.
+1. Uji manual di PC Windows 10/11 sungguhan, terutama yang punya GPU.
 2. Port sisa fitur v0.4.0 ke Windows: lihat [WINDOWS-SYNC.md](WINDOWS-SYNC.md).

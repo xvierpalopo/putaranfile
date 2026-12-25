@@ -2,7 +2,7 @@
 
 Semua perubahan yang terasa oleh pengguna. Unduhan tiap versi ada di [halaman rilis](https://github.com/xvierpalopo/putaranfile/releases).
 
-## 0.4.1 (belum dirilis)
+## 0.4.1 (2026-12-25)
 
 Windows menyusul ke seri 0.4, sekarang dengan pemasang.
 
