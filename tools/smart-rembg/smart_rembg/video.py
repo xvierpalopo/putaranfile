@@ -132,9 +132,12 @@ def _matanyone(device: str = "auto"):
 
 
 def run(inp: str, stem: str, formats: list[str], max_size: int, edge_mode: str = "standar", device: str = "auto") -> list[str]:
-    if hardware.detect(device)["video"] == "cpu":  # vendor/MatAnyone's autocast helper asks torch.cuda itself: hide the GPU
+    cpu = hardware.detect(device)["video"] == "cpu"
+    if cpu:  # vendor/MatAnyone asks torch for a GPU by itself (at import and in its autocast helper): hide it
         os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
     import torch
+    if cpu:  # same for a Mac's GPU, which no environment variable hides; this process runs one job
+        torch.backends.mps.is_available = lambda: False
 
     W, H, fps, total, acodec = probe(inp)
     emit("progress", stage="mask", pct=0)
