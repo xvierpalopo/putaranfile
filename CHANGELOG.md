@@ -2,7 +2,7 @@
 
 Semua perubahan yang terasa oleh pengguna. Unduhan tiap versi ada di [halaman rilis](https://github.com/xvierpalopo/putaranfile/releases).
 
-## 0.4.1 (2026-12-25)
+## 0.4.1 (2026-12-26)
 
 Windows menyusul ke seri 0.4, sekarang dengan pemasang.
 
@@ -20,7 +20,8 @@ Windows menyusul ke seri 0.4, sekarang dengan pemasang.
 
 ### macOS
 
-- Tidak ada perubahan fitur sejak 0.4.0.
+- Remove BG video jalan lagi saat perangkat disetel ke **CPU saja**. Sebelumnya langsung gagal, karena mesin AI-nya tetap memakai GPU Mac.
+- Selain itu sama dengan 0.4.0.
 
 ## 0.4.0 (2026-12-05), khusus macOS
 

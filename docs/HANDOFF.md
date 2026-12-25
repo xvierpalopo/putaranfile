@@ -1,13 +1,13 @@
 # HANDOFF: 0.4.1, Windows menyusul dengan pemasang
 
-Tanggal: 2026-12-25 · Repo: https://github.com/xvierpalopo/putaranfile. Riwayat milestone sebelumnya ada di git dan [PLAN.md](PLAN.md).
+Tanggal: 2026-12-26 · Repo: https://github.com/xvierpalopo/putaranfile. Riwayat milestone sebelumnya ada di git dan [PLAN.md](PLAN.md).
 
 ## 1. Keadaan sekarang
 
 | | macOS | Windows |
 |---|---|---|
 | Rilis publik terakhir | v0.4.1 | v0.4.1 |
-| Isinya | sama dengan v0.4.0 | redesign, `Setup.exe`, dan perbaikan di bawah |
+| Isinya | v0.4.0 + perbaikan Remove BG video di "CPU saja" (bagian 3) | redesign, `Setup.exe`, dan perbaikan di bawah |
 | Unduhan | `.dmg` Standard dan Full | `Setup.exe` dan `.zip`, masing-masing Standard dan Full |
 
 Tag rilis hanya dibuat setelah pemilik repo bilang ya. Kalau job macOS dibatalkan tanpa langkah apa pun, GitHub sedang kekurangan mesin Mac: `gh run rerun <id> --failed` mengulang job itu saja.
@@ -21,19 +21,24 @@ Tag rilis hanya dibuat setelah pemilik repo bilang ya. Kalau job macOS dibatalka
 - **Pencegahan, belum pernah terlihat gagal di uji:** Donut menunggu drop mendarat sebelum menutup, drop selalu dilaporkan sebagai salinan, dan hook mouse punya thread sendiri supaya Windows tidak melepasnya saat UI sibuk.
 - `--quit`, `--doctor <file> [--full]`, dan catatan error di `%LOCALAPPDATA%\PutaranFile\logs\error.log`.
 
-## 3. Bagaimana ini diuji
+## 3. Yang berubah di macOS
+
+- **Remove BG video di "CPU saja" gagal sejak v0.4.0** (`Expected all tensors to be on the same device, mps:0 and cpu`). MatAnyone memilih GPU sendiri waktu di-import, dan tidak ada variabel lingkungan yang bisa menyembunyikan GPU Mac. Sekarang `tools/smart-rembg/smart_rembg/video.py` membuat `torch.backends.mps.is_available` menjawab `False` sebelum MatAnyone di-import. Urutannya penting: menambalnya sesudah import tidak mempan.
+- `tools/smart-rembg/` biasanya tidak boleh disentuh. Pemilik repo mengizinkan perubahan ini saja, khusus file itu.
+
+## 4. Bagaimana ini diuji
 
 | Uji | Di mana |
 |---|---|
 | Tes unit macOS, Windows, dan lapisan Python | `ci.yml`, tiap push |
 | Seret sungguhan dari jendela Explorer ke Donut | `windows/scripts/e2e-ui.ps1`, tiap push |
 | Pasang → pakai → perbarui saat berjalan → pakai lagi → hapus | `windows/scripts/e2e-setup.ps1`, `release.yml` |
-| Paket tanpa prasyarat (PATH hanya System32 / `/usr/bin`) | `release.yml`, `.zip` dan `.dmg` |
+| Paket tanpa prasyarat (PATH hanya System32 / `/usr/bin`), termasuk Remove BG video sungguhan di paket Full | `release.yml`, `.zip` dan `.dmg` |
 | Semua layar, terang dan gelap | artefak `windows-screens` dan `macos-screens` |
 
 Jalankan `release.yml` lewat **Run workflow** untuk membangun dan menguji semua paket tanpa menerbitkan apa pun.
 
-## 4. Belum terbukti
+## 5. Belum terbukti
 
 - **GPU di Windows** (CUDA, DirectML, NVENC, AMF, Quick Sync): mesin CI tidak punya GPU.
 - **Windows 10 dan 11 edisi rumahan**: CI memakai Windows Server 2025, yang shell-nya sama dengan Windows 11.
@@ -41,7 +46,7 @@ Jalankan `release.yml` lewat **Run workflow** untuk membangun dan menguji semua 
 - **SmartScreen**: build belum ditandatangani, jadi peringatannya tetap muncul. Hanya sertifikat code signing yang menghilangkannya.
 - Gatekeeper di Mac lain, dan klik nyata "Remove BG Pro" di Finder.
 
-## 5. Langkah berikut
+## 6. Langkah berikut
 
 1. Uji manual di PC Windows 10/11 sungguhan, terutama yang punya GPU.
 2. Port sisa fitur v0.4.0 ke Windows: lihat [WINDOWS-SYNC.md](WINDOWS-SYNC.md).
