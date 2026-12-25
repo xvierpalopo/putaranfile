@@ -140,3 +140,30 @@ jobs:
         with:
           name: windows-drag-screens
           path: ui-e2e
+
+  windows-installer:
+    name: Windows installer wizard
+    needs: windows-app
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-exe
+          path: stage
+      # the same installer script as the release, without the 2 GB runtime: catches a broken .iss in a minute (release.yml tests the real packages)
+      - name: Build a small Setup.exe
+        run: |
+          New-Item -ItemType Directory -Force stage/bundled | Out-Null; Set-Content stage/bundled/manifest.json '{}'
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          & $iscc /Qp "/O$PWD\dist" "/DStage=$((Resolve-Path stage).Path)" windows\installer\PutaranFile.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - run: ./windows/scripts/e2e-wizard.ps1 -Setup dist/PutaranFile-Windows-x64-Setup.exe -Out wizard
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-wizard-screens
+          path: wizard

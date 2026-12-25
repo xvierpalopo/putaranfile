@@ -31,6 +31,8 @@ PrivilegesRequired=lowest
 DefaultDirName={autopf}\PutaranFile
 DisableDirPage=auto
 DisableProgramGroupPage=yes
+; the language of Windows, without asking (a question only when it is neither of the two)
+ShowLanguageDialog=auto
 ArchitecturesAllowed=x64os
 ArchitecturesInstallIn64BitMode=x64os
 MinVersion=10.0.17763
