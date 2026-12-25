@@ -10,6 +10,8 @@ Tanggal: 2026-12-26 · Repo: https://github.com/xvierpalopo/putaranfile. Riwayat
 | Isinya | v0.4.0 + perbaikan Remove BG video di "CPU saja" (bagian 3) | redesign, `Setup.exe`, dan perbaikan di bawah |
 | Unduhan | `.dmg` Standard dan Full | `Setup.exe` dan `.zip`, masing-masing Standard dan Full |
 
+v0.4.1 terbit 2026-12-26 setelah dua putaran penuh, masing-masing 14 job lolos: [putaran 1](https://github.com/xvierpalopo/putaranfile/actions/runs/51822771692) (uji saja) dan [putaran 2](https://github.com/xvierpalopo/putaranfile/actions/runs/51833989449) (dari tag, lalu menerbitkan). Catatan rilisnya ditulis tangan; `release.yml` hanya menulis catatan otomatis berisi ukuran file, jadi ganti dengan `gh release edit <tag> --notes-file ...` setelah terbit.
+
 Tag rilis hanya dibuat setelah pemilik repo bilang ya. Kalau job macOS dibatalkan tanpa langkah apa pun, GitHub sedang kekurangan mesin Mac: `gh run rerun <id> --failed` mengulang job itu saja.
 
 ## 2. Yang berubah di Windows
