@@ -208,7 +208,7 @@ public class PreferencesTests
     [Fact]
     public void ReorderingAndHidingApplyPerCategoryAndOnlyThere()
     {
-        var s = new AppSettings();
+        var s = new AppSettings { Profile = StorageProfile.Full };
         s.Layout.SetOrder(new[] { "convert-webp", "convert-png", "bg-photo" }, DonutCategory.Foto);
         s.Layout.SetHidden("compress", true, DonutCategory.Foto);
         Assert.Equal(new[] { "convert-webp", "convert-png", "bg-photo", "convert-pdf" }, Ids(Side.A, s));  // listed first in that order, the rest keep their place, hidden is gone

@@ -105,10 +105,10 @@ sealed class DonutView : Canvas
     public bool HasSlices => _a.Count + _b.Count > 0;
 
     /// <summary>Plan both faces for <paramref name="files"/>; false = nothing this app can do with them, so no Donut.</summary>
-    public bool Load(IReadOnlyList<string> files, AppSettings s)
+    public bool Load(IReadOnlyList<string> files, AppSettings s, RemoveBgAccess? access = null)
     {
         var cls = SlicePlanner.PrimaryClass(files);
-        return LoadSlices(SlicePlanner.Slices(Side.A, files, s), SlicePlanner.Slices(Side.B, files, s),
+        return LoadSlices(SlicePlanner.Slices(Side.A, files, s, access), SlicePlanner.Slices(Side.B, files, s, access),
             files.Count == 1 ? Path.GetFileName(files[0].TrimEnd('\\', '/')) : $"{files.Count} {(cls?.Noun() ?? "file")}", s);
     }
 
@@ -128,6 +128,7 @@ sealed class DonutView : Canvas
         var slices = _side == Side.A ? _a : _b;
         var n = slices.Count;
         if (_backdrop is not null) { _glass = BuildGlass(); Children.Add(_glass); }
+        Children.Add(Ground(DonutGeometry.Radii(Math.Max(n, 1)).Outer));
         if (n == 0)
         {   // nothing known about the drag yet (Explorer did not say): a bare ring that fills with Slices the moment a file is dragged over it
             var (pin, pout) = DonutGeometry.Radii(1);
@@ -149,7 +150,7 @@ sealed class DonutView : Canvas
             body.DragEnter += (_, e) => { SetHover(idx); e.Effects = DragDropEffects.Copy; e.Handled = true; };
             body.DragOver += (_, e) => { _cursor = e.GetPosition(this); UpdateRim(); e.Effects = DragDropEffects.Copy; e.Handled = true; };
             body.DragLeave += (_, _) => SetHover(null);
-            body.Drop += (_, e) => { e.Handled = true; Chosen?.Invoke(s, e.Data.GetData(DataFormats.FileDrop) as string[]); };
+            body.Drop += (_, e) => { Ui.TakeCopy(e); Chosen?.Invoke(s, e.Data.GetData(DataFormats.FileDrop) as string[]); };
             body.MouseLeftButtonUp += (_, _) => Chosen?.Invoke(s, null);
             _bodies.Add(body); _rims.Add(rim);
             Children.Add(body); Children.Add(rim);
@@ -173,6 +174,17 @@ sealed class DonutView : Canvas
         _hintText.Text = hint; _hintText.Visibility = hint.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         Children.Add(_captionPill); PlaceCaption();
         UpdateRim();
+    }
+
+    /// <summary>An all but invisible disc under the Slices. A fully clear pixel of a layered window belongs to whatever is below it, so without this a file let go in the hole landed in Explorer (with Shift held: a move
+    /// into the folder under the pointer). Now the hole and the gaps mean "no thanks". It also makes the drag enter the window the moment the Donut opens, so the real file list arrives at once.</summary>
+    static Shapes.Ellipse Ground(double rout)
+    {
+        var g = new Shapes.Ellipse { Width = 2 * rout, Height = 2 * rout, Fill = new SolidColorBrush(Color.FromArgb(1, 128, 128, 128)) };
+        SetLeft(g, CenterX - rout); SetTop(g, CenterY - rout);
+        DragEventHandler no = (_, e) => { e.Effects = DragDropEffects.None; e.Handled = true; };
+        g.DragEnter += no; g.DragOver += no; g.Drop += no;
+        return g;
     }
 
     /// <summary>Frosted glass: the captured desktop, blurred, with a thin tint, shown only inside the ring and the caption pill (everything else stays 100% clear).</summary>

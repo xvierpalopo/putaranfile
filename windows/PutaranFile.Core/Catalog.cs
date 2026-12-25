@@ -121,9 +121,10 @@ public static class SlicePlanner
 
     /// <summary>Both faces for a drag of <paramref name="files"/>. Side A: the pinned actions (Remove BG, Kompres, Merge), then the conversions you use most.
     /// Side B: the other formats. Several kinds of file, or a folder, get what applies to all of them. Both empty = nothing to do, so no Donut.</summary>
-    public static List<Slice> Slices(Side side, IReadOnlyList<string> files, AppSettings s)
+    /// <param name="access">Where Remove BG may be offered; null = what the chosen pack allows, its engines assumed installed.</param>
+    public static List<Slice> Slices(Side side, IReadOnlyList<string> files, AppSettings s, RemoveBgAccess? access = null)
     {
-        var raw = RawSlices(side, files, s);
+        var raw = RawSlices(side, files, s, access: access);
         // the user's order and switches only apply to a plain drag of one kind of file (a mixed pick offers what applies to all of it)
         var one = files.Select(FileClasses.Of).Distinct().ToList();
         if (one.Count != 1 || one[0] is not { } cls || s.Layout.IsDefault()) return raw;
@@ -131,8 +132,9 @@ public static class SlicePlanner
     }
 
     /// <summary>The default faces, before the user's <see cref="DonutLayout"/>. <paramref name="allTargets"/>: the Donut editor lists every target, even the one the sample file already is.</summary>
-    public static List<Slice> RawSlices(Side side, IReadOnlyList<string> files, AppSettings s, bool allTargets = false)
+    public static List<Slice> RawSlices(Side side, IReadOnlyList<string> files, AppSettings s, bool allTargets = false, RemoveBgAccess? access = null)
     {
+        var bg = access ?? RemoveBgAccess.Tier(s.Profile);
         var classes = files.Select(FileClasses.Of).Where(c => c is not null).Select(c => c!.Value).ToHashSet();
         var kinds = files.Select(FileClasses.MediaOf).Where(m => m is not null).Select(m => m!.Value).ToHashSet();
         var single = classes.Count == 1 && files.All(f => FileClasses.Of(f) is not null);
@@ -141,7 +143,7 @@ public static class SlicePlanner
             m == Media.Photo ? "removebg" : "film", JobAction.RemoveBg(m), s.Video,
             m == Media.Photo ? $"Ketajaman: {s.Edge.Title()}" : $"Format: {s.Video.ShortTitle()}");
         Slice Pin(string id, string title, string sym, JobAction a, string? detail = null) => new(id, title, sym, a, s.Video, detail);
-        var pins = new[] { Media.Photo, Media.Video }.Where(kinds.Contains).Select(Bg).ToList();
+        var pins = new[] { Media.Photo, Media.Video }.Where(m => kinds.Contains(m) && bg.Allows(m)).Select(Bg).ToList();
 
         var cls = PrimaryClass(files);
         if (!single || cls is null)

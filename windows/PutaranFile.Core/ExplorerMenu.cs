@@ -53,6 +53,14 @@ public static class ExplorerMenu
 
     public static void Uninstall(IRegistry reg) { foreach (var key in Keys()) reg.DeleteTree(key); }
 
+    /// <summary>The app was moved (a portable copy replaced by the installer, a renamed folder): point the menu at the exe that is running now. Returns whether anything changed.</summary>
+    public static bool Refresh(IRegistry reg, string exe)
+    {
+        if (!IsInstalled(reg) || Keys().All(k => reg.GetValue(k + @"\command", null) == CommandLine(exe))) return false;
+        Install(reg, exe);
+        return true;
+    }
+
     public static bool IsInstalled(IRegistry reg) => Keys().All(k => reg.GetValue(k + @"\command", null) is not null);
 
     /// <summary>The files an invocation of <c>PutaranFile.exe --removebg &lt;files…&gt;</c> carries: existing regular files only (a command line can come from anywhere), at most 200.</summary>

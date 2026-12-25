@@ -79,13 +79,13 @@ public static class Prefs
     /// <summary>Has the pointer moved far enough from where the button went down for it to be a drag (and not a click)?</summary>
     public static bool DragDistanceReached(this AppSettings s, int dx, int dy) => (long)dx * dx + (long)dy * dy >= (long)s.DragDistance * s.DragDistance;
 
-    /// <summary>The ways the user has to open the Donut right now, as short phrases ("Shift + seret", "tahan 450 ms", "Ctrl+Shift+Space"). Empty = none (the whole trigger is off).</summary>
+    /// <summary>The ways the user has to open the Donut right now, as short phrases ("seret + Shift", "seret lalu tahan 450 ms", "Ctrl+Shift+Space"). The drag comes first on purpose: with Shift (or Ctrl) already held, pressing on a file changes what Explorer has selected (a whole range with Shift). Empty = none (the whole trigger is off).</summary>
     public static List<string> OpenWays(this AppSettings s)
     {
         var w = new List<string>();
         if (s.DragTriggerEnabled)
         {
-            if (ModifierWorks(s)) w.Add((s.DragModifier == DragModifier.None ? "" : s.DragModifier.Title() + " + ") + (s.DragButton == DragButton.Left ? "seret" : "seret " + s.DragButton.Title().ToLowerInvariant()));
+            if (ModifierWorks(s)) w.Add((s.DragButton == DragButton.Left ? "seret" : "seret " + s.DragButton.Title().ToLowerInvariant()) + (s.DragModifier == DragModifier.None ? "" : " + " + s.DragModifier.Title()));
             if (s.HoldToOpenEnabled) w.Add($"seret lalu tahan {s.HoldToOpenMs} ms");
         }
         if (s.GlobalShortcutEnabled) w.Add(s.GlobalShortcutKeys.ToString());
@@ -131,7 +131,7 @@ public static class Prefs
     public static List<Slice> EditorSlices(this DonutCategory c, Side side, AppSettings s)
     {
         var plain = s.CloneForPlanning();
-        return SlicePlanner.RawSlices(side, c.SampleFiles(), plain, allTargets: true);
+        return SlicePlanner.RawSlices(side, c.SampleFiles(), plain, allTargets: true, access: RemoveBgAccess.All);
     }
 }
 

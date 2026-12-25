@@ -84,7 +84,7 @@ sealed partial class ControlCenterView
         };
         host.DragOver += (_, e) => { e.Effects = DragDropEffects.Copy; e.Handled = true; };
         host.DragLeave += (_, _) => { var g = gen; Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () => { if (g == gen) Reset(); }); };  // moving between children is a leave then an enter: only a real leave resets
-        host.Drop += (_, e) => { e.Handled = true; Reset(); if (e.Data.GetData(DataFormats.FileDrop) is string[] f) _m.Stage(f); };
+        host.Drop += (_, e) => { Ui.TakeCopy(e); Reset(); if (e.Data.GetData(DataFormats.FileDrop) is string[] f) _m.Stage(f); };
         return host;
     }
 
@@ -182,8 +182,10 @@ sealed partial class ControlCenterView
             grid.Children.Add(col);
         }
         var first = s.OpenWays().FirstOrDefault();
-        Step(1, "keyboard", first is null ? "Siapkan file" : s.ModifierWorks() && s.DragTriggerEnabled && s.DragModifier != DragModifier.None ? $"Tahan {s.DragModifier.Title()}" : "Pilih caranya", first is null ? "Pemicu Donut mati: pakai kotak seret di atas." : $"Cara membuka Donut: {first}.");
-        Step(2, "drop", "Seret File", "Tarik file atau folder dari Explorer atau Desktop.");
+        var key = s.ModifierWorks() && s.DragTriggerEnabled && s.DragModifier != DragModifier.None ? s.DragModifier.Title() : null;
+        Step(1, "drop", "Seret File", "Tarik file atau folder dari Explorer atau Desktop, jangan dilepas dulu.");
+        Step(2, "keyboard", key is not null ? $"Tahan {key}" : first is null ? "Pakai kotak di atas" : "Buka Donut",
+            key is not null ? "Sambil terus menyeret. Seret dulu, baru tahan tombolnya, supaya hanya file itu yang ikut." : first is null ? "Pemicu Donut sedang mati di Pintasan & Gestur." : $"Caranya: {first}.");
         Step(3, "donut", "Lepas ke Irisan", "Donut muncul di kursor: lepas di format atau aksi yang kamu mau.");
         return Ui.Card(Ui.Stack(Ui.Text("Mulai dalam 3 langkah", 13, Theme.Text, FontWeights.SemiBold).Pad(0, 0, 0, 14), grid), new Thickness(20));
     }

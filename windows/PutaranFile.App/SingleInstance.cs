@@ -9,7 +9,7 @@ static class SingleInstance
 {
     const string MutexName = @"Local\PutaranFile.SingleInstance.v1";
     static readonly string PipeName = "PutaranFile.Files." + Environment.UserName;
-    public const string ShowToken = "--show", TestDonutToken = "--test-donut";
+    public const string ShowToken = "--show", TestDonutToken = "--test-donut", QuitToken = "--quit";
 
     public static Mutex? TryOwn()
     {
@@ -31,6 +31,21 @@ static class SingleInstance
             return true;
         }
         catch (Exception e) when (e is TimeoutException or IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    /// <summary><c>--quit</c> (the installer and the uninstaller use it): asks the running copy to close and waits until it is gone. A copy too old to know the request, or one that hangs, is ended;
+    /// its jobs die with it (Job Object). True = no copy is running any more.</summary>
+    public static bool QuitOther(int timeoutMs = 8000)
+    {
+        static bool Free() { using var m = TryOwn(); if (m is null) return false; m.ReleaseMutex(); return true; }
+        bool Gone(int ms) { var until = Environment.TickCount64 + ms; while (!Free()) { if (Environment.TickCount64 > until) return false; Thread.Sleep(100); } return true; }
+        if (Free()) return true;
+        Forward(new[] { QuitToken }, 3000);
+        if (Gone(timeoutMs)) return true;
+        using var me = System.Diagnostics.Process.GetCurrentProcess();
+        foreach (var p in System.Diagnostics.Process.GetProcessesByName("PutaranFile"))
+            using (p) try { if (p.Id != me.Id && p.SessionId == me.SessionId) p.Kill(); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        return Gone(3000);
     }
 
     /// <summary>Accepts connections on a background thread until the process ends. <paramref name="onLines"/> runs on that thread.</summary>

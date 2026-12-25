@@ -11,6 +11,10 @@ sealed class AppModel
     public JobCenter Jobs { get; }
     public HardwareInfo Hardware { get; private set; }
     public EngineStatus Status { get; private set; }
+    /// <summary>The AI engines on disk, re-read together with <see cref="Status"/>.</summary>
+    public InstalledEngines Installed { get; private set; }
+    /// <summary>Where Remove BG is offered right now: the chosen pack and what is installed.</summary>
+    public RemoveBgAccess Access => RemoveBgAccess.Resolve(Settings.Profile, Installed);
     public Phase SetupPhase { get; private set; }
     public double SetupProgress { get; private set; }
     public string SetupLabel { get; private set; } = "";
@@ -42,7 +46,7 @@ sealed class AppModel
         Settings = settings; Jobs = jobs; _setup = setup ?? new SetupRunner();
         _ui = ui ?? (a => System.Windows.Application.Current.Dispatcher.BeginInvoke(a));
         Hardware = Core.Hardware.Detect(settings.Device);
-        Status = Setup.Status(settings.Profile, _env);
+        Status = Setup.Status(settings.Profile, _env); Installed = Setup.InstalledEngines(_env);
         ShowQuickSetup = !settings.HasCompletedOnboarding;
         jobs.Changed += () => _ui(() => Changed?.Invoke());
         MenuInstalled = OperatingSystem.IsWindows() && ExplorerMenu.IsInstalled(new HkcuRegistry());
@@ -71,18 +75,19 @@ sealed class AppModel
         change(Settings); Save();
         Theme.Apply(Settings);
         Hardware = Core.Hardware.Detect(Settings.Device);
-        if (!SetupRunning) Status = Setup.Status(Settings.Profile, _env);
+        if (!SetupRunning) ReadDisk();
         Raise();
     }
 
-    public void RefreshStatus() { if (!SetupRunning) Status = Setup.Status(Settings.Profile, _env); Raise(); }
+    void ReadDisk() { Status = Setup.Status(Settings.Profile, _env); Installed = Setup.InstalledEngines(_env); }
+    public void RefreshStatus() { if (!SetupRunning) ReadDisk(); Raise(); }
 
     /// <summary>"Simpan &amp; Siapkan Engine" (install) or "Simpan &amp; Lewati Dulu".</summary>
     public void FinishQuickSetup(bool install)
     {
         Settings.HasCompletedOnboarding = true; Save();
         ShowQuickSetup = false;
-        Status = Setup.Status(Settings.Profile, _env);
+        ReadDisk();
         if (install && Status.CanPrepare) StartSetup();
         Raise();
     }
@@ -108,7 +113,7 @@ sealed class AppModel
             }
             catch (OperationCanceledException) { _ui(() => SetupPhase = Phase.Cancelled); }
             catch (Exception e) { _ui(() => { SetupPhase = Phase.Failed; SetupError = e.Message; }); }
-            _ui(() => { Status = Setup.Status(profile, _env); Raise(); });
+            _ui(() => { Status = Setup.Status(profile, _env); Installed = Setup.InstalledEngines(_env); Raise(); });
         });
         Raise();
     }
@@ -117,19 +122,25 @@ sealed class AppModel
 
     // ---- files
 
-    /// <summary>Remove BG on photos and videos (right-click menu, tray drop); the video format and edge mode come from Pengaturan.</summary>
-    public void Add(IEnumerable<string> files)
+    /// <summary>Remove BG on photos and videos (right-click menu, tray drop); the video format and edge mode come from Pengaturan. A file the pack or the installed engines do not cover
+    /// never becomes a job that is bound to fail: false = something was refused, and <see cref="Notice"/> says why.</summary>
+    public bool Add(IEnumerable<string> files)
     {
-        var skipped = Jobs.SubmitRemoveBg(files, Settings);
-        Notice = skipped.Count == 0 ? null : $"{skipped.Count} file dilewati: hanya foto dan video.";
+        var list = files.ToList(); var access = Access;
+        var refused = list.Select(FileClasses.MediaOf).Where(m => m is { } k && !access.Allows(k)).Select(m => m!.Value).Distinct().ToList();
+        var skipped = Jobs.SubmitRemoveBg(list.Where(f => FileClasses.MediaOf(f) is not { } m || access.Allows(m)), Settings);
+        var why = refused.Select(m => RemoveBgAccess.WhyNot(m, Settings.Profile, Installed)).Where(w => w is not null).ToList();
+        if (skipped.Count > 0) why.Add($"{skipped.Count} file dilewati: hanya foto dan video.");
+        Notice = why.Count == 0 ? null : string.Join(" ", why);
         Raise();
+        return refused.Count == 0;
     }
 
     /// <summary>A drop on the Popover: show what can be done with it (the same Slices as the Donut) instead of guessing.</summary>
     public void Stage(IEnumerable<string> files)
     {
         Pending = files.ToList();
-        Notice = SlicePlanner.Slices(Side.A, Pending, Settings).Count == 0 ? "Belum ada aksi untuk jenis file ini." : null;
+        Notice = SlicePlanner.Slices(Side.A, Pending, Settings, Access).Count == 0 ? "Belum ada aksi untuk jenis file ini." : null;
         Raise();
     }
 
@@ -163,7 +174,7 @@ sealed class AppModel
     public void Remove(Action action, string what)
     {
         try { action(); StorageNote = $"{what} dihapus."; } catch (Exception e) when (e is SetupException or IOException or UnauthorizedAccessException) { StorageNote = e.Message; }
-        Status = Setup.Status(Settings.Profile, _env);
+        ReadDisk();
         RefreshUsage(); ScanDuplicates();
     }
 

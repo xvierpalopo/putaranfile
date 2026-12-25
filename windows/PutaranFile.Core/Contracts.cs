@@ -72,6 +72,8 @@ public static class ProfileInfo
         _ => "Foto dan video (MatAnyone, PyTorch). Paling besar.",
     };
     public static bool NeedsPython(this StorageProfile p) => p != StorageProfile.Core;
+    /// <summary>Smaller to bigger: a pack includes everything a lower rank has.</summary>
+    public static int Rank(this StorageProfile p) => p switch { StorageProfile.Core => 0, StorageProfile.Photo => 1, _ => 2 };
 }
 
 public enum Side { A, B }

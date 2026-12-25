@@ -50,6 +50,7 @@ sealed class PutaranApp : Application
     Mutex? _mutex;
     public bool TestDonutAtStart { get; init; }
     DispatcherTimer? _testTimer;   // closes a Donut that no drag is holding open (the test Donut, the shortcut's)
+    DispatcherTimer? _dropTimer;   // the button came up over the ring: the drop is on its way, close only if none lands
     bool _testing;
     GlobalHotkey _hotkey = null!;
     string _hotkeyKey = "";
@@ -60,6 +61,9 @@ sealed class PutaranApp : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        // an error on one screen or in one handler must not take the tray app (and running jobs) down; it is written to logs\error.log and said once
+        DispatcherUnhandledException += (_, a) => { UiLog.Error(a.Exception); if (_tray is null) { MessageBox.Show($"PutaranFile gagal dibuka: {a.Exception.Message}\n\nCatatannya ada di {UiLog.ErrorPath}", "PutaranFile", MessageBoxButton.OK, MessageBoxImage.Error); return; }
+            a.Handled = true; _tray.Balloon("Ada yang gagal", $"{a.Exception.Message} Catatannya ada di {UiLog.ErrorPath}", true); };
         Resources.MergedDictionaries.Add(AppStyles.Dictionary());
         ProcessRunner.ProtectApp();  // from now on every child process dies with the app, even after a crash
         var env = Env.Real;
@@ -67,7 +71,7 @@ sealed class PutaranApp : Application
         _jobs = new JobCenter(new RecentStore(Runtime.RecentFile(env)), (job, plan) => Sidecar.Runner(job, plan));
         _model = new AppModel(settings, _jobs);
         try { new SetupRunner().SyncScripts(); } catch (SetupException) { }  // an updated app brings newer Python scripts: refresh the copy (if the engine is installed)
-        try { if (OperatingSystem.IsWindows()) LoginItem.Refresh(new HkcuRegistry(), Environment.ProcessPath!); } catch (Exception ex) when (ex is ArgumentException or UnauthorizedAccessException or System.Security.SecurityException) { }  // the app moved: repoint the login item
+        try { if (OperatingSystem.IsWindows()) { LoginItem.Refresh(new HkcuRegistry(), Environment.ProcessPath!); ExplorerMenu.Refresh(new HkcuRegistry(), Environment.ProcessPath!); } } catch (Exception ex) when (ex is ArgumentException or UnauthorizedAccessException or System.Security.SecurityException) { }  // the app moved (portable copy -> installer): repoint the login item and the right-click menu
 
         _hotkey = new GlobalHotkey(); _hotkey.Pressed += OpenFromShortcut;
         _model.Changed += SyncHotkey;  // before the windows subscribe, so they already see ShortcutNote
@@ -89,19 +93,26 @@ sealed class PutaranApp : Application
             if (_testing) { _tray.Balloon("Uji Tampilan Donut", $"Irisan terpilih: {slice.Title}. (Hanya uji tampilan, tidak ada yang diproses.)"); EndDonut(); return; }
             _model.Choose(slice, files.ToList()); EndDonut();
         };
-        _hook = new DragHook(Dispatcher) { DonutVisible = () => _donut.IsShown, Settings = () => _model.Settings };
+        _hook = new DragHook(Dispatcher) { Settings = () => _model.Settings };
+        _donut.IsVisibleChanged += (_, _) => _hook.DonutVisible = _donut.IsVisible;
         _hook.Begin = (x, y, root) =>
         {
             var files = ExplorerSelection.Get(root);
+            if (!_hook.ButtonHeld) return;  // let go while Explorer was answering: nothing is being dragged any more
+            _dropTimer?.Stop();
             // Explorer did not say what is selected (tabs, odd shell): the Donut still opens, as a bare ring, and fills from the dragged files' own paths
-            if (!_donut.ShowAt(x, y, files, _model.Settings, allowEmpty: true)) return;
+            if (!_donut.ShowAt(x, y, files, _model.Settings, _model.Access, allowEmpty: true)) return;
             _hook.InstallKeys();
         };
-        _hook.End = (x, y) => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () =>   // after the drop had its chance to land
+        _hook.End = (x, y) =>
         {
-            if (_donut.IsShown && _model.Settings.DragButton == DragButton.Middle) _donut.ChooseAt(x, y);  // a middle-button drag has no drop: the release picks the Slice under the pointer
-            EndDonut();
-        });
+            if (!_donut.IsShown) return;
+            if (_model.Settings.DragButton == DragButton.Middle) { _donut.ChooseAt(x, y); EndDonut(); return; }  // a middle-button drag has no drop: the release picks the Slice under the pointer
+            if (!_donut.Covers(x, y)) { EndDonut(); return; }
+            // Explorer delivers the drop after this event. A Donut that hid itself first would leave the file to the folder underneath, so it waits for Chosen (which closes it) and gives up after a moment.
+            if (_dropTimer is null) { _dropTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) }; _dropTimer.Tick += (_, _) => EndDonut(); }
+            _dropTimer.Stop(); _dropTimer.Start();
+        };
         _hook.Move = (x, y) => _donut.HoverAt(x, y);
         _hook.ButtonDown = p => { if (_donut.IsShown && !_donut.Covers(p.X, p.Y)) EndDonut(); };  // a click outside closes a Donut that no drag holds open
         _hook.Escape = EndDonut; _hook.Flip = () => _donut.FlipSide(); _hook.Wheel = d => _donut.FlipSide(fromWheel: true);
@@ -111,16 +122,16 @@ sealed class PutaranApp : Application
         Exit += (_, _) => Cleanup();
         SessionEnding += (_, _) => Cleanup();
         if (TestDonutAtStart) Dispatcher.BeginInvoke(DispatcherPriority.Background, TestDonut);
-        if (_early.Count > 0) _model.Add(_early);
+        var refused = _early.Count > 0 && !_model.Add(_early);
         // a silent start (Launch at Login, --background) and the Explorer menu's start with files are the tray icon and nothing else; only a manual launch shows the Control Center
         var quiet = _background || _early.Count > 0;
-        if (LaunchMode.OpensControlCenter(quiet, _model.Settings)) ShowControlCenter();  // first run: its Quick Setup is the whole window
+        if (refused || LaunchMode.OpensControlCenter(quiet, _model.Settings)) ShowControlCenter();  // first run: its Quick Setup is the whole window
         else if (_model.ShowQuickSetup && !quiet) _popover.Toggle();
     }
 
     void ShowControlCenter() { _popover.HideNow(); _cc.ShowAndFocus(); }
 
-    void EndDonut() { _testing = false; _testTimer?.Stop(); _donut.HideNow(); _hook.RemoveKeys(); }
+    void EndDonut() { _testing = false; _testTimer?.Stop(); _dropTimer?.Stop(); _donut.HideNow(); _hook.RemoveKeys(); }
 
     /// <summary>"Uji Tampilan Donut": an interactive Donut at the cursor for a sample photo, to see the glass without dragging from Explorer. Esc or 20 s closes it.</summary>
     void TestDonut() { _testing = true; if (!OpenAtCursor(new List<string> { SampleImage.Path() }, allowEmpty: true)) _testing = false; }
@@ -129,7 +140,7 @@ sealed class PutaranApp : Application
     bool OpenAtCursor(List<string> files, bool allowEmpty = false)
     {
         Win32.GetCursorPos(out var p);
-        if (!_donut.ShowAt(p.X, p.Y, files, _model.Settings, allowEmpty)) return false;
+        if (!_donut.ShowAt(p.X, p.Y, files, _model.Settings, _testing ? RemoveBgAccess.All : _model.Access, allowEmpty)) return false;
         _hook.InstallKeys();
         _testTimer ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(25) };
         _testTimer.Tick -= TestTimeout; _testTimer.Tick += TestTimeout; _testTimer.Stop(); _testTimer.Start();  // exists only while this Donut is up
@@ -169,7 +180,8 @@ sealed class PutaranApp : Application
         if (lines.Contains(SingleInstance.TestDonutToken)) TestDonut();
         if (lines.Contains(SingleInstance.ShowToken)) ShowControlCenter();  // a second manual launch brings the window up
         var files = lines.Where(l => l != SingleInstance.ShowToken && Path.IsPathRooted(l) && File.Exists(l)).Take(200).ToList();
-        if (files.Count > 0) _model.Add(files);
+        if (files.Count > 0 && !_model.Add(files)) ShowControlCenter();  // the right-click menu is silent: when a file is refused, the window says why
+        if (lines.Contains(SingleInstance.QuitToken)) Quit();
     }
 
     void Quit() { Shutdown(); }

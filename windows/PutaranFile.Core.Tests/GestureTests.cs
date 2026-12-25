@@ -107,9 +107,9 @@ public class GestureTests
     public void OpenWaysListEveryWayTheDonutCanOpen()
     {
         var s = new AppSettings();
-        Assert.Equal(new[] { "Shift + seret" }, s.OpenWays());
+        Assert.Equal(new[] { "seret + Shift" }, s.OpenWays());
         s.HoldToOpenEnabled = true; s.GlobalShortcutEnabled = true; s.DragButton = DragButton.Middle;
-        Assert.Equal(new[] { "Shift + seret klik tengah", "seret lalu tahan 450 ms", "Ctrl+Shift+Space" }, s.OpenWays());
+        Assert.Equal(new[] { "seret klik tengah + Shift", "seret lalu tahan 450 ms", "Ctrl+Shift+Space" }, s.OpenWays());
         s.DragTriggerEnabled = false;
         Assert.Equal(new[] { "Ctrl+Shift+Space" }, s.OpenWays());
     }

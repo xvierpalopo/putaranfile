@@ -91,6 +91,9 @@ static class Icons
 
 static class Ui
 {
+    /// <summary>Accepts a drop as a COPY. WPF hands a Drop handler every effect the source allows (move included) and reports it back unless told otherwise; a source that hears "moved" may delete its original.</summary>
+    public static void TakeCopy(DragEventArgs e) { e.Effects = e.AllowedEffects & DragDropEffects.Copy; e.Handled = true; }
+
     public static TextBlock Text(string s, double size = 13, Brush? fg = null, FontWeight? weight = null, bool wrap = false) => new()
     {
         Text = s, FontSize = size, Foreground = fg ?? Theme.Text, FontWeight = weight ?? FontWeights.Normal, FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"),

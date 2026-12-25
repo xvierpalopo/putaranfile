@@ -151,7 +151,11 @@ public class ExplorerMenuTests
         ExplorerMenu.Install(reg, Exe); var once = reg.Values.ToDictionary(x => x.Key, x => x.Value);
         ExplorerMenu.Install(reg, Exe);
         Assert.Equal(once, reg.Values);
+        Assert.False(ExplorerMenu.Refresh(reg, Exe));  // already right: nothing is written
+        Assert.True(ExplorerMenu.Refresh(reg, @"C:\Users\a b\AppData\Local\Programs\PutaranFile\PutaranFile.exe"));  // the portable copy was replaced by the installer
+        Assert.All(ExplorerMenu.Keys(), k => Assert.Contains(@"\Programs\PutaranFile\", reg.GetValue(k + @"\command", null)));
         ExplorerMenu.Uninstall(reg);
+        Assert.False(ExplorerMenu.Refresh(reg, Exe));  // never installs a menu the user did not ask for
         Assert.Empty(reg.Values); Assert.False(ExplorerMenu.IsInstalled(reg));
     }
 

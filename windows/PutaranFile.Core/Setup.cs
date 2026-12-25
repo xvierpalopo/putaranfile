@@ -105,6 +105,10 @@ public static class Setup
 
     public static bool ModelsReady(StorageProfile p, Env? env = null) => ModelsState(p, env).Ok;
 
+    /// <summary>Both engines, as they are on disk right now (file checks only). Photo = the Python packages and BiRefNet; video adds PyTorch, MatAnyone's source and its weights.</summary>
+    public static InstalledEngines InstalledEngines(Env? env = null) =>
+        new(EngineReady(StorageProfile.Photo, env) && ModelsReady(StorageProfile.Photo, env), EngineReady(StorageProfile.Full, env) && ModelsReady(StorageProfile.Full, env));
+
     /// <summary>What <paramref name="p"/> still has to download: nothing when the app package (or an earlier install) already covers it.</summary>
     public static long DownloadBytes(StorageProfile p, Env? env = null)
     {

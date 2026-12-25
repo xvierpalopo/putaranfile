@@ -35,7 +35,7 @@ sealed partial class ControlCenterView
             : Note("Bentrok dengan pintasan lain? Pilih kombinasi lain, atau pakai klik tengah / kanan.");
         into.Children.Add(Card("Membuka Donut saat menyeret",
             Ui.Switch("Donut muncul saat menyeret file", "Mati = tidak ada seretan yang membuka Donut. Pintasan keyboard di bawah tetap bisa.", drag, v => _m.Edit(x => x.DragTriggerEnabled = v)),
-            Dim(Ui.Stack(Ui.Text("Tombol pendamping (tahan sambil menyeret)", 11.5).Pad(0, 8, 0, 6), modifiers, modNote,
+            Dim(Ui.Stack(Ui.Text("Tombol pendamping (seret dulu, lalu tahan)", 11.5).Pad(0, 8, 0, 6), modifiers, modNote,
                 Ui.Text("Tombol mouse untuk menyeret", 11.5).Pad(0, 6, 0, 6), buttons, Note(s.DragButton.Hint())), drag)));
 
         // 2. hold to open

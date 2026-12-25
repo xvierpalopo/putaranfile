@@ -5,7 +5,7 @@ namespace PutaranFile.Core.Tests;
 
 public class CatalogTests
 {
-    static readonly AppSettings S = new();
+    static readonly AppSettings S = new() { Profile = StorageProfile.Full };  // the pack that offers everything; the smaller ones are EnginePackTests
 
     [Theory]
     [InlineData("a.JPG", FileClass.Photo)] [InlineData("clip.mkv", FileClass.Video)] [InlineData("song.flac", FileClass.Audio)] [InlineData("x.pdf", FileClass.Pdf)]

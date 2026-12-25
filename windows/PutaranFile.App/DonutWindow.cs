@@ -17,6 +17,7 @@ sealed class DonutWindow : Window
     public event Action<Slice, IReadOnlyList<string>>? Chosen;
     IReadOnlyList<string> _files = Array.Empty<string>();
     AppSettings _settings = new();
+    RemoveBgAccess _access = RemoveBgAccess.All;
     int _ox, _oy; double _scale = 1;  // where the ring is on screen: window origin in pixels, pixels per ring unit
     DateTime _lastFlip = DateTime.MinValue;
 
@@ -29,6 +30,7 @@ sealed class DonutWindow : Window
         SourceInitialized += (_, _) => Win32.MakeNoActivate(this);
         // The drop itself is the source of truth: the moment a file is dragged over the Donut its paths are read, and the faces are rebuilt if Explorer's lookup had missed (or been wrong).
         PreviewDragEnter += OnDrag; PreviewDragOver += OnDrag;
+        Drop += (_, e) => { e.Effects = DragDropEffects.None; e.Handled = true; };  // reached only when no Slice took it (the caption): nothing was accepted
     }
 
     void OnDrag(object sender, DragEventArgs e)
@@ -39,17 +41,17 @@ sealed class DonutWindow : Window
         if (d.SequenceEqual(_files, StringComparer.OrdinalIgnoreCase) && View.HasSlices) return;
         UiLog.Write($"drag: FileDrop has {d.Count} file(s), Explorer lookup had {_files.Count}; rebuilding faces");
         _files = d;
-        View.Load(d, _settings);
+        View.Load(d, _settings, _access);
         UiLog.Write($"drag: slices side A={View.SliceCount}");
     }
 
     public bool IsShown => IsVisible;
 
     /// <summary>Shows the Donut centred on a physical screen pixel. False = nothing to offer for these files (unless <paramref name="allowEmpty"/>: then a bare ring waits for the drop).</summary>
-    public bool ShowAt(int screenX, int screenY, IReadOnlyList<string> files, AppSettings s, bool allowEmpty = false)
+    public bool ShowAt(int screenX, int screenY, IReadOnlyList<string> files, AppSettings s, RemoveBgAccess access, bool allowEmpty = false)
     {
-        _files = files; _settings = s;
-        var loaded = files.Count > 0 && View.Load(files, s);
+        _files = files; _settings = s; _access = access;
+        var loaded = files.Count > 0 && View.Load(files, s, access);
         if (!loaded)
         {
             if (!allowEmpty) return false;
@@ -101,7 +103,7 @@ sealed class DonutWindow : Window
         Chosen?.Invoke(s, _files); return true;
     }
 
-    public void HideNow() { if (IsVisible) { Hide(); View.SetBackdrop(null); } }
+    public void HideNow() { if (IsVisible) { Hide(); View.SetBackdrop(null); UiLog.Write("hide"); } }
 
     /// <summary>Tab, or one flip per 0.4 s from the scroll wheel (trackpad momentum arrives in bursts).</summary>
     public void FlipSide(bool fromWheel = false)
@@ -109,5 +111,6 @@ sealed class DonutWindow : Window
         if (!IsVisible) return;
         if (fromWheel && DateTime.UtcNow - _lastFlip < TimeSpan.FromMilliseconds(400)) return;
         _lastFlip = DateTime.UtcNow; View.Flip();
+        UiLog.Write("flip");
     }
 }

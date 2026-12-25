@@ -64,7 +64,7 @@ static class SelfTest
             foreach (var (name, files) in new[] { ("photo", new[] { "x.jpg" }), ("video", new[] { "x.mp4" }), ("pdf", new[] { "a.pdf", "b.pdf" }), ("mixed", new[] { "a.jpg", "b.mp4", "c.txt" }) })
                 foreach (var flip in new[] { false, true })
                 {
-                    var v = new DonutView(); v.Load(files, model.Settings);
+                    var v = new DonutView(); v.Load(files, model.Settings, RemoveBgAccess.All);
                     if (flip) v.ShowSide(Side.B);
                     var shotName = $"donut_{mode}_{name}{(flip ? "_B" : "_A")}.png";
                     Render(Path.Combine(dir, shotName), Backdrop(light, v), 600, 440);

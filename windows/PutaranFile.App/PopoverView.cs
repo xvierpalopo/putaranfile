@@ -164,14 +164,14 @@ sealed class PopoverView : Border
         zone.DragEnter += (_, e) => { zone.BorderBrush = Theme.Accent; e.Effects = DragDropEffects.Copy; e.Handled = true; };
         zone.DragOver += (_, e) => { e.Effects = DragDropEffects.Copy; e.Handled = true; };
         zone.DragLeave += (_, _) => zone.BorderBrush = Theme.Faint;
-        zone.Drop += (_, e) => { zone.BorderBrush = Theme.Faint; if (e.Data.GetData(DataFormats.FileDrop) is string[] f) _m.Stage(f); e.Handled = true; };
+        zone.Drop += (_, e) => { zone.BorderBrush = Theme.Faint; if (e.Data.GetData(DataFormats.FileDrop) is string[] f) _m.Stage(f); Ui.TakeCopy(e); };
         return zone;
     }
 
     /// <summary>What can be done with the files dropped on the popover: Side A as chips, Side B under "Lainnya".</summary>
     internal UIElement Chips()
     {
-        var a = SlicePlanner.Slices(Side.A, _m.Pending, _m.Settings); var b = SlicePlanner.Slices(Side.B, _m.Pending, _m.Settings);
+        var a = SlicePlanner.Slices(Side.A, _m.Pending, _m.Settings, _m.Access); var b = SlicePlanner.Slices(Side.B, _m.Pending, _m.Settings, _m.Access);
         var head = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
         var x = Ui.Button("✕", _m.ClearPending); DockPanel.SetDock(x, Dock.Right); head.Children.Add(x);
         head.Children.Add(Ui.Text($"{_m.Pending.Count} file · pilih aksi", 11.5, Theme.Dim, FontWeights.SemiBold));
