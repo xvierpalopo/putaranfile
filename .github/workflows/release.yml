@@ -330,7 +330,7 @@ jobs:
             echo
             echo "Standard: conversion, compression, Remove BG for photos (Remove BG for video is one click inside the app). Full: video included. The \`.zip\` files are the portable Windows version."
             echo
-            cat notes/notes-*/note.txt
+            find notes -name note.txt | sort | xargs -d '\n' cat   # the Windows ones sit one folder deeper
             echo
           } | tee RELEASE_NOTES.md
       - uses: actions/upload-artifact@v4
