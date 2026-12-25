@@ -12,6 +12,8 @@ using System; using System.Collections.Generic; using System.Runtime.InteropServ
 public static class Win {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+  [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int attr, out RECT r, int size);
   delegate bool Each(IntPtr h, IntPtr p);
   [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, Each f, IntPtr p);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
@@ -56,7 +58,12 @@ if ($script:failed) { Shot 'stuck'; $w = Wizard; if ($w) { Write-Host "still on:
 $app = Until { Get-Process PutaranFile -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq 'PutaranFile' } | Select-Object -First 1 } 30000
 Check ([bool]$app) 'the app opens by itself, with its window'
 Start-Sleep -Seconds 2; Shot 'app-first-run'
-if ($app) { Check ($app.Path -eq $exe) 'and it is the copy that was just installed' }
+if ($app) {
+  Check ($app.Path -eq $exe) 'and it is the copy that was just installed'
+  $r = [Win+RECT]::new(); [void][Win]::DwmGetWindowAttribute($app.MainWindowHandle, 9, [ref]$r, 16)   # the frame one sees, without the invisible resize border
+  $a = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+  Check ($r.L -ge $a.Left -and $r.T -ge $a.Top -and $r.R -le $a.Right -and $r.B -le $a.Bottom) "the whole window is on the screen ($($r.L),$($r.T) to $($r.R),$($r.B) in $($a.Width)x$($a.Height))"
+}
 $un = Join-Path (Split-Path $exe) 'unins000.exe'
 Start-Process $un -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
 Check ([bool](Until { -not (Test-Path (Split-Path $exe)) } 30000)) 'uninstalling removes it, open window and all'

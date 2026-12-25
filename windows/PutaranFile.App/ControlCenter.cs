@@ -22,7 +22,7 @@ sealed class ControlCenterWindow : Window
     public ControlCenterWindow(AppModel m)
     {
         _m = m;
-        Title = "PutaranFile"; Width = 1100; Height = 740; MinWidth = 940; MinHeight = 600; WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        Title = "PutaranFile"; WindowStartupLocation = WindowStartupLocation.Manual; Place();
         View = new ControlCenterView(m); Content = View;
         Background = Theme.Panel;
         SourceInitialized += (_, _) => Win32.UseDarkTitleBar(this, !Theme.Light);
@@ -35,10 +35,21 @@ sealed class ControlCenterWindow : Window
         View.Themed += () => { Background = Theme.Panel; Win32.UseDarkTitleBar(this, !Theme.Light); };
     }
 
+    /// <summary>In the middle of the main screen, never larger than it.</summary>
+    void Place()
+    {
+        var wa = SystemParameters.WorkArea; var b = WindowPlacement.Centered(1100, 740, new(wa.X, wa.Y, wa.Width, wa.Height));
+        MinWidth = Math.Min(940, b.Width); MinHeight = Math.Min(600, b.Height);
+        Left = b.X; Top = b.Y; Width = b.Width; Height = b.Height;
+    }
+
     public void ShowAndFocus()
     {
         var fresh = !IsVisible;
         View.Live = true;
+        // it comes back where it was, unless that monitor is gone or its scale changed
+        if (fresh && WindowState == WindowState.Normal && !WindowPlacement.Reachable(new(Left, Top, Width, Height),
+                new(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop, SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight))) Place();
         if (fresh) { Show(); Anim.Tween(View, UIElement.OpacityProperty, 0, 1, 190); }  // one fade, then nothing runs
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();

@@ -33,6 +33,9 @@ sealed class PopoverView : Border
         Rebuild();
     }
 
+    /// <summary>As tall as the screen allows (720 at most); longer content scrolls.</summary>
+    public void FitHeight(double available) => ((ScrollViewer)Child).MaxHeight = Math.Clamp(available, 200, 720);
+
     /// <summary>Only a visible popover redraws: set false while hidden.</summary>
     public bool Live { get => _live; set { _live = value; if (value) Rebuild(); } }
 
@@ -54,8 +57,8 @@ sealed class PopoverView : Border
     {
         var row = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
         var quit = Ui.Button("Keluar", () => Quit?.Invoke()); DockPanel.SetDock(quit, Dock.Right); row.Children.Add(quit);
-        var s = _m.Settings;
-        row.Children.Add(Ui.Text(s.DragTriggerEnabled ? $"Tahan {s.DragModifier.Title()} sambil menyeret file dari Explorer untuk membuka Donut." : "Donut dimatikan di Pintasan & Gestur.", 11, Theme.Dim, wrap: true));
+        var ways = _m.Settings.OpenWays();
+        row.Children.Add(Ui.Text(ways.Count > 0 ? $"Buka Donut dari Explorer: {string.Join("  ·  ", ways)}." : "Donut dimatikan di Pintasan & Gestur.", 11, Theme.Dim, wrap: true));
         var full = Ui.Button("Buka Pengaturan Lengkap…", () => OpenControlCenter?.Invoke()).Stretch().Pad(0, 8, 0, 0);
         return Ui.Stack(new Shapes.Rectangle { Height = 1, Fill = Theme.Line, Margin = new Thickness(0, 4, 0, 8) }, row, full);
     }

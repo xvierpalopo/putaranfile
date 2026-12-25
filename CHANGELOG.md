@@ -12,6 +12,7 @@ Windows menyusul ke seri 0.4, sekarang dengan pemasang.
 - **Baru:** Control Center enam tab, logo dan warna ungu, pengaturan gestur, pintasan global, ukuran dan kejernihan Donut, mulai saat login tanpa jendela.
 - Tombol bawaan untuk membuka Donut sekarang `Shift`, bukan `Ctrl`, karena `Ctrl` + seret di Explorer berarti salin.
 - Remove BG hanya muncul kalau mesinnya sudah terpasang. Sebelumnya paket Standard menawarkan Remove BG untuk video, lalu gagal.
+- Jendela aplikasi selalu muat di layar. Sebelumnya, di laptop dengan skala 150%, bar judulnya bisa keluar layar.
 - Melepas file di tengah lingkaran sekarang selalu berarti batal. Sebelumnya file bisa jatuh ke folder di bawahnya.
 - Donut tetap responsif saat komputer sibuk memproses AI.
 - Menu klik kanan otomatis mengikuti kalau aplikasi dipindah ke folder lain.

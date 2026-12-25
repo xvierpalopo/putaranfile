@@ -10,7 +10,7 @@ Sumber kebenaran logika ada di `Sources/DonutCore/` (Swift, murni, tanpa AppKit)
 
 ## 1. Status: macOS vs Windows
 
-> Diperbarui 2026-12-25 (0.4.1): Windows punya pemasang `Setup.exe`, dan Remove BG per paket sudah di-port. Yang belum: ukuran video (§2.4), turun paket dua tahap (§2.3), posisi jendela (§2.1.4), baris Status engine (§2.5), dan banner setup (§3.2).
+> Diperbarui 2026-12-25 (0.4.1): Windows punya pemasang `Setup.exe`, dan Remove BG per paket sudah di-port. Yang belum: ukuran video (§2.4), turun paket dua tahap (§2.3), posisi jendela yang tersimpan antar sesi (§2.1.4; jendelanya sudah selalu muat di layar), baris Status engine (§2.5), dan banner setup (§3.2).
 
 | Area | macOS (working tree, belum di-commit saat dokumen ini ditulis) | Windows (`3a2b2a8`, v0.4.0) | Yang harus dikerjakan |
 |---|---|---|---|

@@ -26,9 +26,10 @@ sealed class PopoverWindow : Window
     {
         if (IsVisible) { HideNow(); return; }
         View.Live = true;
+        var wa = SystemParameters.WorkArea;  // the taskbar is already excluded, wherever it is docked
+        View.FitHeight(wa.Height - 40);      // 14 of shadow room and 6 of air on both sides
         Show();
         UpdateLayout();
-        var wa = SystemParameters.WorkArea;  // the taskbar is already excluded, wherever it is docked
         Left = wa.Right - ActualWidth - 6; Top = Math.Max(wa.Top + 6, wa.Bottom - ActualHeight - 6);
         Activate();
     }
