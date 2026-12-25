@@ -78,16 +78,16 @@ ButtonNoToAll=T&idak semuanya
 ButtonFinish=&Selesai
 ButtonBrowse=&Cari...
 ButtonWizardBrowse=C&ari...
-ButtonNewFolder=&Buat Map Baru
+ButtonNewFolder=&Buat Folder Baru
 
 SelectLanguageTitle=Pilih Bahasa Pemandu
 SelectLanguageLabel=Pilih bahasa untuk digunakan ketika memasang.
 
 ClickNext=Klik Maju untuk meneruskan, atau Batal untuk keluar.
 BeveledLabel=
-BrowseDialogTitle=Cari Map
-BrowseDialogLabel=Pilih map dari daftar berikut, lalu klik OK.
-NewFolderName=Map Baru
+BrowseDialogTitle=Cari Folder
+BrowseDialogLabel=Pilih folder dari daftar berikut, lalu klik OK.
+NewFolderName=Folder Baru
 
 WelcomeLabel1=Selamat datang di Pemandu Instalasi [name]
 WelcomeLabel2=Kami akan memasang [name/ver] pada komputer Anda.%n%nDisarankan untuk menutup semua aplikasi lainnya sebelum meneruskan.
@@ -120,8 +120,8 @@ UserInfoNameRequired=Wajib memasukkan nama.
 
 WizardSelectDir=Pilih Lokasi Tujuan
 SelectDirDesc=Di manakah [name] sebaiknya dipasang?
-SelectDirLabel3=Kami akan memasang [name] ke dalam map berikut.
-SelectDirBrowseLabel=Untuk meneruskan, klik Maju. Bila Anda ingin memilih map lain, klik Cari.
+SelectDirLabel3=Kami akan memasang [name] ke dalam folder berikut.
+SelectDirBrowseLabel=Untuk meneruskan, klik Maju. Bila Anda ingin memilih folder lain, klik Cari.
 ;Inno6
 DiskSpaceGBLabel=Diperlukan sedikitnya [gb] GB ruang bebas.
 ;Inno6
@@ -132,13 +132,13 @@ InvalidPath=Anda wajib memasukkan alamat lengkap dengan huruf diska; contohnya:%
 InvalidDrive=Diska atau alamat UNC yang Anda pilih tidak ada atau tidak dapat diakses. Silakan pilih yang lain.
 DiskSpaceWarningTitle=Ruang Bebas Tidak Cukup
 DiskSpaceWarning=Kami memerlukan sedikitnya %1 KB ruang bebas untuk memasang, namun diska yang Anda pilih hanya memiliki %2 KB tersedia.%n%nMaju terus?
-DirNameTooLong=Nama map atau alamat terlalu panjang.
-InvalidDirName=Nama map tidak sah.
-BadDirName32=Nama map dilarang berisi karakter-karakter berikut:%n%n%1
-DirExistsTitle=Map Sudah Ada
-DirExists=Map:%n%n%1%n%nsudah ada. Tetap pasang di map tersebut?
-DirDoesntExistTitle=Map Tidak Ada
-DirDoesntExist=Map:%n%n%1%n%ntidak ada. Buat map?
+DirNameTooLong=Nama folder atau alamat terlalu panjang.
+InvalidDirName=Nama folder tidak sah.
+BadDirName32=Nama folder dilarang berisi karakter-karakter berikut:%n%n%1
+DirExistsTitle=Folder Sudah Ada
+DirExists=Folder:%n%n%1%n%nsudah ada. Tetap pasang di folder tersebut?
+DirDoesntExistTitle=Folder Tidak Ada
+DirDoesntExist=Folder:%n%n%1%n%ntidak ada. Buat folder?
 
 WizardSelectComponents=Pilih Komponen
 SelectComponentsDesc=Komponen mana sajakah yang sebaiknya dipasang?
@@ -159,15 +159,15 @@ WizardSelectTasks=Pilih Tugas Tambahan
 SelectTasksDesc=Tugas tambahan mana sajakah yang sebaiknya dijalankan?
 SelectTasksLabel2=Pilih tugas tambahan yang Anda ingin kami jalankan ketika memasang [name], lalu klik Maju.
 
-WizardSelectProgramGroup=Pilih Map Menu Start
+WizardSelectProgramGroup=Pilih Folder Menu Start
 SelectStartMenuFolderDesc=Di manakah sebaiknya kami letakkan pintasan program?
-SelectStartMenuFolderLabel3=Kami akan membuat pintasan program di map Menu Start berikut.
-SelectStartMenuFolderBrowseLabel=Untuk meneruskan, klik Maju. Bila Anda ingin memilih map lain, klik Cari.
-MustEnterGroupName=Anda wajib memasukkan nama map.
-GroupNameTooLong=Nama map atau alamat terlalu panjang.
-InvalidGroupName=Nama map tidak sah.
-BadGroupName=Nama map dilarang berisi karakter-karakter berikut:%n%n%1
-NoProgramGroupCheck2=&Jangan buat map Menu Start
+SelectStartMenuFolderLabel3=Kami akan membuat pintasan program di folder Menu Start berikut.
+SelectStartMenuFolderBrowseLabel=Untuk meneruskan, klik Maju. Bila Anda ingin memilih folder lain, klik Cari.
+MustEnterGroupName=Anda wajib memasukkan nama folder.
+GroupNameTooLong=Nama folder atau alamat terlalu panjang.
+InvalidGroupName=Nama folder tidak sah.
+BadGroupName=Nama folder dilarang berisi karakter-karakter berikut:%n%n%1
+NoProgramGroupCheck2=&Jangan buat folder Menu Start
 
 WizardReady=Siap Memasang
 ReadyLabel1=Kami siap untuk memulai instalasi [name] pada komputer Anda.
@@ -177,7 +177,7 @@ ReadyMemoUserInfo=Informasi pengguna:
 ReadyMemoDir=Lokasi tujuan:
 ReadyMemoType=Tipe instalasi:
 ReadyMemoComponents=Komponen terpilih:
-ReadyMemoGroup=Map Menu Start:
+ReadyMemoGroup=Folder Menu Start:
 ReadyMemoTasks=Tugas Tambahan:
 
 ;Inno6
@@ -239,9 +239,9 @@ RunEntryExec=Jalankan %1
 RunEntryShellExec=Lihat %1
 
 ChangeDiskTitle=Kami Memerlukan Diska Sambungan
-SelectDiskLabel2=Silakan masukkan Diska %1 dan klik OK.%n%nBila berkas-berkas di dalam diska ini dapat ditemukan di map lain selain yang ditampilkan di bawah, masukkan alamat yang benar atau klik Cari.
+SelectDiskLabel2=Silakan masukkan Diska %1 dan klik OK.%n%nBila berkas-berkas di dalam diska ini dapat ditemukan di folder lain selain yang ditampilkan di bawah, masukkan alamat yang benar atau klik Cari.
 PathLabel=&Alamat:
-FileNotInDir2=Berkas "%1" tidak dapat ditemukan di "%2". Silakan masukkan diska yang benar atau pilih map lain.
+FileNotInDir2=Berkas "%1" tidak dapat ditemukan di "%2". Silakan masukkan diska yang benar atau pilih folder lain.
 SelectDirectoryLabel=Silakan tentukan lokasi diska berikutnya.
 
 SetupAborted=Instalasi tidak lengkap.%n%nSilakan koreksi masalah dan jalankan Pemandu kembali.
@@ -376,4 +376,4 @@ AssocFileExtension=&Kaitkan %1 dengan ekstensi berkas %2
 AssocingFileExtension=Mengaitkan %1 dengan ekstensi berkas %2...
 AutoStartProgramGroupDescription=Startup:
 AutoStartProgram=Otomatis jalankan %1
-AddonHostProgramNotFound=%1 tidak dapat ditemukan di map yang Anda pilih.%n%nMaju terus?
+AddonHostProgramNotFound=%1 tidak dapat ditemukan di folder yang Anda pilih.%n%nMaju terus?

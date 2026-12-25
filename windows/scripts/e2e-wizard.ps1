@@ -7,7 +7,24 @@
 param([Parameter(Mandatory)][string]$Setup, [string]$Out = 'wizard', [string]$Lang = 'id')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
-Add-Type 'using System; using System.Runtime.InteropServices; public static class Win { [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); }'
+Add-Type @'
+using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text;
+public static class Win {
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  delegate bool Each(IntPtr h, IntPtr p);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, Each f, IntPtr p);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int max);
+  // the captions of what can be pressed right now, without the & of the keyboard hint
+  public static string[] Captions(IntPtr w) {
+    var l = new List<string>();
+    EnumChildWindows(w, (h, p) => { if (IsWindowVisible(h) && IsWindowEnabled(h)) { var s = new StringBuilder(256); GetWindowText(h, s, 256); if (s.Length > 0) l.Add(s.ToString().Replace("&", "")); } return true; }, IntPtr.Zero);
+    return l.ToArray();
+  }
+}
+'@
 [void][Win]::SetProcessDPIAware()
 New-Item -ItemType Directory -Force $Out | Out-Null; $Out = (Resolve-Path $Out).Path
 $exe = Join-Path $env:LOCALAPPDATA 'Programs\PutaranFile\PutaranFile.exe'
@@ -22,15 +39,20 @@ function Until([scriptblock]$test, [int]$ms) { $sw = [Diagnostics.Stopwatch]::St
 
 Start-Process (Resolve-Path $Setup).Path -ArgumentList "/LANG=$Lang"
 Check ([bool](Until { Wizard } 60000)) 'Setup.exe opens its wizard'
-for ($page = 1; $page -le 8; $page++) {
-  Start-Sleep -Milliseconds 1200
+# the button that goes on; none while files are being copied (there Enter would mean Cancel)
+$onward = 'Maju', 'Pasang', 'Selesai', 'Next', 'Install', 'Finish'
+function Onward($w) { [bool]([Win]::Captions($w.MainWindowHandle) | Where-Object { $_ -in $onward }) }
+$sw = [Diagnostics.Stopwatch]::StartNew(); $page = 0
+while ($sw.Elapsed.TotalSeconds -lt 90) {
   $w = Wizard; if (-not $w) { break }
-  [void][Win]::SetForegroundWindow($w.MainWindowHandle); Start-Sleep -Milliseconds 250
+  if (-not (Onward $w)) { Start-Sleep -Milliseconds 300; continue }
+  $page++; [void][Win]::SetForegroundWindow($w.MainWindowHandle); Start-Sleep -Milliseconds 400
   Shot "page-$page"
-  [Windows.Forms.SendKeys]::SendWait('{ENTER}')
+  [Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 1200
 }
-Check (-not (Wizard)) "Enter alone gets through every page ($($page - 1))"
+Check (-not (Wizard)) "Enter alone gets through every page ($page)"
 Check (Test-Path $exe) 'the app is installed'
+if ($script:failed) { Shot 'stuck'; $w = Wizard; if ($w) { Write-Host "still on: $([Win]::Captions($w.MainWindowHandle) -join ' | ')" }; exit 1 }
 $app = Until { Get-Process PutaranFile -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq 'PutaranFile' } | Select-Object -First 1 } 30000
 Check ([bool]$app) 'the app opens by itself, with its window'
 Start-Sleep -Seconds 2; Shot 'app-first-run'
