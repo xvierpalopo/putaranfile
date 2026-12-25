@@ -64,7 +64,7 @@ Python 3.12, FFmpeg, `filee`, dan model Remove BG foto sudah ada di dalam paket 
 | Remove BG video | 1 klik di dalam app, unduh sekali (PyTorch dan MatAnyone, ±0,6 GB di Mac, ±1,5 GB di Windows) | langsung jalan, PyTorch dan MatAnyone sudah ikut |
 | **Windows 10/11 x64** (`Setup.exe`) | [`PutaranFile-Windows-x64-Setup.exe`](https://github.com/xvierpalopo/putaranfile/releases/latest/download/PutaranFile-Windows-x64-Setup.exe), 1,11 GiB | [`PutaranFile-Windows-x64-Full-Setup.exe`](https://github.com/xvierpalopo/putaranfile/releases/latest/download/PutaranFile-Windows-x64-Full-Setup.exe), 1,29 GiB |
 | **macOS 14+, Apple Silicon** (`.dmg`) | [`PutaranFile-macOS-arm64.dmg`](https://github.com/xvierpalopo/putaranfile/releases/latest/download/PutaranFile-macOS-arm64.dmg), 1,10 GiB | [`PutaranFile-macOS-arm64-Full.dmg`](https://github.com/xvierpalopo/putaranfile/releases/latest/download/PutaranFile-macOS-arm64-Full.dmg), 1,29 GiB |
-| Windows portabel, tanpa pemasang (`.zip`) | [`PutaranFile-Windows-x64.zip`](https://github.com/xvierpalopo/putaranfile/releases/latest/download/PutaranFile-Windows-x64.zip), 1,20 GiB | [`PutaranFile-Windows-x64-Full.zip`](https://github.com/xvierpalopo/putaranfile/releases/latest/download/PutaranFile-Windows-x64-Full.zip), 1,42 GiB |
+| Windows portabel, tanpa pemasang (`.zip`) | [`PutaranFile-Windows-x64.zip`](https://github.com/xvierpalopo/putaranfile/releases/latest/download/PutaranFile-Windows-x64.zip), 1,21 GiB | [`PutaranFile-Windows-x64-Full.zip`](https://github.com/xvierpalopo/putaranfile/releases/latest/download/PutaranFile-Windows-x64-Full.zip), 1,43 GiB |
 
 Bingung pilih yang mana? Ambil **Standard**. Ukuran di atas bisa beda tipis di tiap rilis.
 
