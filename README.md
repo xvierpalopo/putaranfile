@@ -11,7 +11,7 @@ Hapus latar foto dan video pakai AI lokal, kompres, dan konversi 270+ format lan
 <p>
   <a href="https://github.com/xvierpalopo/putaranfile/releases/latest"><img alt="Rilis terbaru" src="https://img.shields.io/github/v/release/xvierpalopo/putaranfile?style=flat-square&color=7D39EE&label=rilis"></a>
   <a href="https://github.com/xvierpalopo/putaranfile/actions/workflows/ci.yml"><img alt="Status tes otomatis" src="https://img.shields.io/github/actions/workflow/status/xvierpalopo/putaranfile/ci.yml?branch=main&style=flat-square&label=tes"></a>
-  <img alt="macOS 14+ Apple Silicon" src="https://img.shields.io/badge/macOS-14%2B%20Apple%20Silicon-111111?style=flat-square&logo=apple&logoColor=white">
+  <img alt="macOS 14+ Apple Silicon" src="https://img.shields.io/badge/macOS-14%2B%20Apple%20Silicon-7D39EE?style=flat-square&logo=apple&logoColor=white">
   <img alt="Windows 10 dan 11 x64" src="https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078D4?style=flat-square">
   <img alt="Lisensi MIT" src="https://img.shields.io/badge/lisensi-MIT-7D39EE?style=flat-square">
   <img alt="100% offline" src="https://img.shields.io/badge/100%25-offline-7D39EE?style=flat-square">
@@ -20,7 +20,7 @@ Hapus latar foto dan video pakai AI lokal, kompres, dan konversi 270+ format lan
 
 <p>
   <a href="https://github.com/xvierpalopo/putaranfile/releases/latest/download/PutaranFile-Windows-x64-Setup.exe"><img alt="Unduh untuk Windows (Setup.exe)" src="https://img.shields.io/badge/%E2%AC%87%20Unduh%20Windows-Setup.exe-0078D4?style=for-the-badge"></a>
-  <a href="https://github.com/xvierpalopo/putaranfile/releases/latest/download/PutaranFile-macOS-arm64.dmg"><img alt="Unduh untuk macOS (.dmg)" src="https://img.shields.io/badge/%E2%AC%87%20Unduh%20macOS-.dmg%20Apple%20Silicon-111111?style=for-the-badge&logo=apple&logoColor=white"></a>
+  <a href="https://github.com/xvierpalopo/putaranfile/releases/latest/download/PutaranFile-macOS-arm64.dmg"><img alt="Unduh untuk macOS (.dmg)" src="https://img.shields.io/badge/%E2%AC%87%20Unduh%20macOS-.dmg%20Apple%20Silicon-7D39EE?style=for-the-badge&logo=apple&logoColor=white"></a>
 </p>
 
 <p>
