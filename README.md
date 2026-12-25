@@ -10,6 +10,7 @@ Hapus latar foto dan video pakai AI lokal, kompres, dan konversi 270+ format lan
 
 <p>
   <a href="https://github.com/xvierpalopo/putaranfile/releases/latest"><img alt="Rilis terbaru" src="https://img.shields.io/github/v/release/xvierpalopo/putaranfile?style=flat-square&color=7D39EE&label=rilis"></a>
+  <a href="https://github.com/xvierpalopo/putaranfile/actions/workflows/ci.yml"><img alt="Status tes otomatis" src="https://img.shields.io/github/actions/workflow/status/xvierpalopo/putaranfile/ci.yml?branch=main&style=flat-square&label=tes"></a>
   <img alt="macOS 14+ Apple Silicon" src="https://img.shields.io/badge/macOS-14%2B%20Apple%20Silicon-111111?style=flat-square&logo=apple&logoColor=white">
   <img alt="Windows 10 dan 11 x64, Preview" src="https://img.shields.io/badge/Windows-10%20%7C%2011%20x64%20Preview-0078D4?style=flat-square">
   <img alt="Lisensi MIT" src="https://img.shields.io/badge/lisensi-MIT-7D39EE?style=flat-square">
@@ -264,16 +265,19 @@ scripts/make-dmg.sh dist/x.dmg full    # + PyTorch dan MatAnyone; `none` = build
 dotnet test windows/PutaranFile.Windows.sln -c Release   # tes Windows
 ```
 
+Panduan lengkapnya, termasuk letak kode dan cara membuat rilis, ada di [CONTRIBUTING.md](CONTRIBUTING.md). Yang berubah di tiap versi ada di [CHANGELOG.md](CHANGELOG.md).
+
 ```
 Package.swift  Sources/  Tests/       # app macOS (Swift Package: DonutCore + PutaranFile)
 windows/                               # app Windows (.NET 8 + WPF): PutaranFile.Core, .Core.Tests, .App
 tools/smart-rembg/                     # mesin Remove BG (Python); model dan Python datang dari paket atau Setup
 scripts/                               # bundle.sh, bundle-runtime.sh, make-dmg.sh, make-manifest.py, install-quick-action.sh
-windows/scripts/                       # bundle-runtime.ps1, install-context-menu.ps1
+windows/installer/                     # pemasang Setup.exe (Inno Setup)
+windows/scripts/                       # bundle-runtime.ps1, uji pasang dan uji seret (e2e-*.ps1)
 docs/                                  # PLAN, GLOSSARY, HANDOFF, WINDOWS-SYNC, images
 ```
 
-Rilis dibuat otomatis oleh GitHub Actions waktu tag `v*.*.*` didorong (`.github/workflows/release.yml`).
+Tiap push diuji oleh `.github/workflows/ci.yml`. Rilis dibuat otomatis waktu tag `v*.*.*` didorong (`release.yml`).
 
 ## Lisensi dan kredit
 

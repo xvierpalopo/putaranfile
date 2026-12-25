@@ -1,0 +1,18 @@
+name: Usul fitur
+description: Ide untuk PutaranFile / Suggest an idea
+title: "fitur: "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Masalah apa yang mau diselesaikan?
+      placeholder: "Setiap hari aku harus ..., dan sekarang caranya ..."
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Usulmu
+    validations:
+      required: true

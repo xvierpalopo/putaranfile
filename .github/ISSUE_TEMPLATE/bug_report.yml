@@ -1,0 +1,51 @@
+name: Laporan bug
+description: Ada yang tidak jalan semestinya / Something is broken
+title: "bug: "
+labels: [bug]
+body:
+  - type: dropdown
+    id: os
+    attributes:
+      label: Sistem operasi
+      options:
+        - macOS (Apple Silicon)
+        - Windows 11
+        - Windows 10
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versi PutaranFile
+      description: Ada di Control Center, tab Engine & Tentang.
+      placeholder: "0.4.1, Standard, Setup.exe"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: Apa yang terjadi, dan apa yang seharusnya terjadi?
+      description: Sebutkan juga jenis file dan irisan yang dipilih. Tangkapan layar sangat membantu.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Langkah untuk mengulanginya
+      placeholder: |
+        1. Seret foto.jpg dari Explorer, tahan Shift
+        2. Lepas di irisan Kompres
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU (kalau soal Remove BG)
+      placeholder: "NVIDIA RTX 3060 / Intel Iris Xe / tidak ada"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Catatan error
+      description: "Windows: isi folder `%LOCALAPPDATA%\\PutaranFile\\logs`. Hapus nama file pribadi sebelum menempelkannya."
+      render: text
